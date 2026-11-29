@@ -702,6 +702,19 @@ namespace CraneBay.Core
             return reward;
         }
 
+        /// <summary>
+        /// Puzzle déjà résolu, rejoué et réussi cette fois en un minimum de coups :
+        /// complète la prime jusqu'à celle d'un « parfait » et compte le parfait.
+        /// L'appelant ne doit l'appeler qu'une fois par puzzle (première réussite non parfaite).
+        /// </summary>
+        public long UpgradePuzzleToPerfect()
+        {
+            long bonus = PuzzleRules.PerfectBonus(PlayerLevel);
+            Data.puzzlesPerfect = Math.Min(Data.puzzlesSolved, Data.puzzlesPerfect + 1);
+            AddMoney(bonus);
+            return bonus;
+        }
+
         public bool ChooseCard(LevelCard card, double now)
         {
             if (!HasPendingCard) return false;

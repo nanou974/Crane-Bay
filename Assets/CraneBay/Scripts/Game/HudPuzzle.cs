@@ -4,6 +4,8 @@
 // Gros bouton rond flottant « Détente » (il clignote pendant l'attente du navire).
 // Le port est mis en pause pendant le puzzle (voir GameManager.OpenPuzzle).
 // On fait glisser les conteneurs dans leur sens ; le rouge sort par la droite.
+// Un puzzle réussi peut être rejoué (« Rejouer ») pour battre son nombre de coups ;
+// seule la première réussite paie, sauf un complément si on atteint enfin le minimum.
 // Les puzzles sont générés sur un fil séparé pour ne pas figer l'écran.
 // -----------------------------------------------------------------------------
 using System.Collections.Generic;
@@ -27,11 +29,15 @@ namespace CraneBay.Game
         GameObject puzzleRoot;
         RectTransform puzzleBoard;
         Text puzzleTitle, puzzleMoves, puzzleResult;
-        GameObject puzzleNextButton, puzzleRestartButton;
+        GameObject puzzleNextButton, puzzleRestartButton, puzzleBackButton;
+        Text puzzleRestartLabel;
         readonly List<PuzzlePieceUi> pieceUis = new List<PuzzlePieceUi>();
 
         SlidePuzzle puzzle;
         bool rewardGiven;
+        // Rejouer un puzzle déjà réussi : meilleur score de la séance et prime « parfait » déjà versée ?
+        bool solvedOnce, perfectPaid;
+        int bestMoves;
         float exitAnim = -1f;
 
         // Génération en arrière-plan.
@@ -134,7 +140,7 @@ namespace CraneBay.Game
 
             var restart = MakeButton(root, "Recommencer", new Vector2(0.5f, 0.5f), new Vector2(-270, -720), new Vector2(480, 120), Palette.UiButton, out _);
             ((RectTransform)restart.transform).pivot = new Vector2(0.5f, 0.5f);
-            AddText((RectTransform)restart.transform, "Texte", "Recommencer", 42, Palette.UiText, TextAnchor.MiddleCenter,
+            puzzleRestartLabel = AddText((RectTransform)restart.transform, "Texte", "Recommencer", 42, Palette.UiText, TextAnchor.MiddleCenter,
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(480, 120), true);
             restart.onClick.AddListener(RestartPuzzle);
             puzzleRestartButton = restart.gameObject;
@@ -151,6 +157,7 @@ namespace CraneBay.Game
             AddText((RectTransform)back.transform, "Texte", "Retour au port", 42, Color.white, TextAnchor.MiddleCenter,
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(480, 120), true);
             back.onClick.AddListener(() => game.ClosePuzzle());
+            puzzleBackButton = back.gameObject;
 
             puzzleRoot.SetActive(false);
             RequestPuzzle(game.Model.Data.puzzlesSolved); // prêt avant même l'ouverture
@@ -191,13 +198,48 @@ namespace CraneBay.Game
             puzzle = null;
             exitAnim = -1f;
             rewardGiven = false;
+            solvedOnce = perfectPaid = false;
+            bestMoves = 0;
             ClearPieces();
             puzzleTitle.text = "Détente · Puzzle n° " + (index + 1);
             puzzleMoves.text = "Préparation du puzzle…";
             puzzleResult.text = "";
-            puzzleNextButton.SetActive(false);
-            puzzleRestartButton.SetActive(true);
+            LayoutPuzzleButtons();
             RequestPuzzle(index);
+        }
+
+        /// <summary>
+        /// Boutons du bas. Pas encore réussi : Recommencer · Retour.
+        /// Réussi (ou en train de le rejouer) : Rejouer · Puzzle suivant · Retour.
+        /// </summary>
+        void LayoutPuzzleButtons()
+        {
+            puzzleRestartLabel.text = solvedOnce ? "Rejouer" : "Recommencer";
+            puzzleNextButton.SetActive(solvedOnce);
+            if (solvedOnce)
+            {
+                PlaceButton(puzzleRestartButton, -350f, 320f);
+                PlaceButton(puzzleNextButton, 0f, 320f);
+                PlaceButton(puzzleBackButton, 350f, 320f);
+            }
+            else
+            {
+                PlaceButton(puzzleRestartButton, -270f, 480f);
+                PlaceButton(puzzleBackButton, 270f, 480f);
+            }
+        }
+
+        static void PlaceButton(GameObject button, float x, float width)
+        {
+            var rt = (RectTransform)button.transform;
+            rt.anchoredPosition = new Vector2(x, -720f);
+            rt.sizeDelta = new Vector2(width, 120f);
+            var label = button.GetComponentInChildren<Text>();
+            if (label != null)
+            {
+                label.rectTransform.sizeDelta = new Vector2(width - 16f, 120f);
+                label.fontSize = width < 400f ? 36 : 42;
+            }
         }
 
         /// <summary>Lance la génération du puzzle "index" sur un fil séparé (si pas déjà prêt).</summary>
@@ -303,14 +345,18 @@ namespace CraneBay.Game
         void RefreshPuzzleText()
         {
             if (puzzle == null) return;
-            puzzleMoves.text = "Coups : " + puzzle.Moves + "   ·   Record possible : " + puzzle.MinMoves;
+            puzzleMoves.text = "Coups : " + puzzle.Moves
+                + (solvedOnce ? "   ·   Record : " + bestMoves : "")
+                + "   ·   Minimum : " + puzzle.MinMoves;
         }
 
         void RestartPuzzle()
         {
-            if (puzzle == null || puzzle.IsSolved) return;
+            if (puzzle == null || pieceUis.Count == 0) return;
             puzzle.Restart();
-            for (int i = 0; i < pieceUis.Count; i++) PlacePiece(i);
+            exitAnim = -1f;
+            for (int i = 0; i < pieceUis.Count; i++) { pieceUis[i].gameObject.SetActive(true); PlacePiece(i); }
+            puzzleResult.text = "";
             RefreshPuzzleText();
             game.PlayUi(Sfx.Select);
         }
@@ -372,18 +418,46 @@ namespace CraneBay.Game
 
         void OnPuzzleSolved()
         {
-            if (rewardGiven) return;
-            rewardGiven = true;
             bool perfect = puzzle.Moves <= puzzle.MinMoves;
-            long reward = game.CompletePuzzle(perfect);
             exitAnim = 0f;
-            puzzleResult.text = (perfect ? "Parfait ! " : "Bravo ! ") + "+" + FormatMoney(reward);
-            puzzleResult.color = perfect ? Palette.UiGold : Palette.UiGreen;
-            puzzleMoves.text = "Résolu en " + puzzle.Moves + " coups" + (perfect ? " (le minimum !)" : " (minimum : " + puzzle.MinMoves + ")");
-            puzzleRestartButton.SetActive(false);
-            puzzleNextButton.SetActive(true);
-            // Prépare déjà le suivant.
-            RequestPuzzle(game.Model.Data.puzzlesSolved);
+            string minText = perfect ? " (le minimum !)" : " (minimum : " + puzzle.MinMoves + ")";
+            if (!rewardGiven)
+            {
+                // Première réussite : prime normale (x2 si parfait), on passe au puzzle suivant.
+                rewardGiven = true;
+                long reward = game.CompletePuzzle(perfect);
+                perfectPaid = perfect;
+                puzzleResult.text = (perfect ? "Parfait ! " : "Bravo ! ") + "+" + FormatMoney(reward);
+                puzzleResult.color = perfect ? Palette.UiGold : Palette.UiGreen;
+                puzzleMoves.text = "Résolu en " + puzzle.Moves + " coups" + minText;
+                bestMoves = puzzle.Moves;
+                // Prépare déjà le suivant.
+                RequestPuzzle(game.Model.Data.puzzlesSolved);
+            }
+            else
+            {
+                // Puzzle rejoué : on compare au record ; complément si l'on atteint enfin le minimum.
+                bool record = puzzle.Moves < bestMoves;
+                int previous = bestMoves;
+                if (record) bestMoves = puzzle.Moves;
+                if (perfect && !perfectPaid)
+                {
+                    perfectPaid = true;
+                    long bonus = game.UpgradePuzzleToPerfect();
+                    puzzleResult.text = "Parfait ! +" + FormatMoney(bonus);
+                    puzzleResult.color = Palette.UiGold;
+                }
+                else
+                {
+                    puzzleResult.text = record ? "Nouveau record !" : "Record : " + bestMoves + " coups";
+                    puzzleResult.color = record ? Palette.UiGold : Palette.UiGreen;
+                    game.PlayUi(record ? Sfx.Coin : Sfx.Select);
+                }
+                puzzleMoves.text = "Résolu en " + puzzle.Moves + " coups" + minText
+                    + (record ? "   ·   avant : " + previous : "");
+            }
+            solvedOnce = true;
+            LayoutPuzzleButtons();
         }
     }
 

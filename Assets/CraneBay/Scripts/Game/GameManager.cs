@@ -318,6 +318,15 @@ namespace CraneBay.Game
             return reward;
         }
 
+        /// <summary>Puzzle rejoué enfin réussi au minimum de coups : complément de prime, son, sauvegarde.</summary>
+        public long UpgradePuzzleToPerfect()
+        {
+            long bonus = Model.UpgradePuzzleToPerfect();
+            audioManager.Play(Sfx.Fanfare);
+            SaveNow();
+            return bonus;
+        }
+
         public void PlayUi(Sfx sfx) => audioManager.Play(sfx, 0.7f);
 
         void EndDragGhost()

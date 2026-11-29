@@ -427,6 +427,13 @@ static class Program
         long r1 = m.CompletePuzzle(false), r2 = m.CompletePuzzle(true);
         Check(r1 == PuzzleRules.Reward(1, false) && r2 == 2 * r1 && m.Data.money == before + r1 + r2, "prime du puzzle (x2 si parfait)");
         Check(m.Data.puzzlesSolved == 2 && m.Data.puzzlesPerfect == 1, "progression des puzzles");
+        // Rejouer un puzzle réussi et le faire enfin au minimum : complément jusqu'à la prime « parfait ».
+        long before2 = m.Data.money;
+        long bonus = m.UpgradePuzzleToPerfect();
+        Check(bonus == PuzzleRules.Reward(1, true) - r1 && m.Data.money == before2 + bonus, "complément de prime en rejouant");
+        Check(m.Data.puzzlesSolved == 2 && m.Data.puzzlesPerfect == 2, "rejouer ne passe pas au puzzle suivant");
+        m.UpgradePuzzleToPerfect();
+        Check(m.Data.puzzlesPerfect <= m.Data.puzzlesSolved, "parfaits jamais plus nombreux que les résolus");
         var d = new SaveData { puzzlesSolved = -3, puzzlesPerfect = 9 };
         d.Sanitize(1_700_000_000);
         Check(d.puzzlesSolved == 0 && d.puzzlesPerfect == 0, "sauvegarde des puzzles assainie");

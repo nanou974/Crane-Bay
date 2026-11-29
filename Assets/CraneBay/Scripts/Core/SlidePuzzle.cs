@@ -30,6 +30,8 @@ namespace CraneBay.Core
     public static class PuzzleRules
     {
         public static long Reward(int playerLevel, bool perfect) => (perfect ? 2 : 1) * 25L * Math.Max(1, playerLevel);
+        /// <summary>Complément versé quand on rejoue un puzzle réussi et qu'on le fait enfin au minimum de coups.</summary>
+        public static long PerfectBonus(int playerLevel) => Reward(playerLevel, true) - Reward(playerLevel, false);
     }
 
     public class SlidePuzzle
