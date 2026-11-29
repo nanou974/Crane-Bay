@@ -26,11 +26,17 @@ namespace CraneBay.Core
         public PuzzlePiece Clone() => new PuzzlePiece { horizontal = horizontal, len = len, fixedAt = fixedAt, color = color };
     }
 
-    /// <summary>Récompense du mini-jeu : petite prime, doublée si résolu en un minimum de coups.</summary>
+    /// <summary>
+    /// Récompense du mini-jeu : petite prime, doublée si l'on fait au plus le nombre de coups conseillé.
+    /// Le conseillé est un peu au-dessus du vrai minimum (jamais affiché) : le joueur peut espérer faire mieux.
+    /// </summary>
     public static class PuzzleRules
     {
+        /// <summary>Nombre de coups conseillé affiché au joueur : minimum + environ 20 % (au moins +1).</summary>
+        public static int RecommendedMoves(int minMoves) => minMoves + Math.Max(1, (minMoves + 2) / 5);
+
         public static long Reward(int playerLevel, bool perfect) => (perfect ? 2 : 1) * 25L * Math.Max(1, playerLevel);
-        /// <summary>Complément versé quand on rejoue un puzzle réussi et qu'on le fait enfin au minimum de coups.</summary>
+        /// <summary>Complément versé quand on rejoue un puzzle réussi et qu'on tient enfin le nombre de coups conseillé.</summary>
         public static long PerfectBonus(int playerLevel) => Reward(playerLevel, true) - Reward(playerLevel, false);
     }
 
@@ -48,6 +54,8 @@ namespace CraneBay.Core
         public int Moves { get; private set; }
         public int MinMoves { get; private set; }
         public int Index { get; private set; }
+        /// <summary>Nombre de coups conseillé (affiché), voir PuzzleRules.RecommendedMoves.</summary>
+        public int RecommendedMoves => PuzzleRules.RecommendedMoves(MinMoves);
 
         int[] startOffsets;
 

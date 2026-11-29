@@ -427,6 +427,13 @@ static class Program
         long r1 = m.CompletePuzzle(false), r2 = m.CompletePuzzle(true);
         Check(r1 == PuzzleRules.Reward(1, false) && r2 == 2 * r1 && m.Data.money == before + r1 + r2, "prime du puzzle (x2 si parfait)");
         Check(m.Data.puzzlesSolved == 2 && m.Data.puzzlesPerfect == 1, "progression des puzzles");
+        // Coups conseillés : un peu au-dessus du minimum, pour laisser l'espoir de faire mieux.
+        for (int mm = 1; mm <= 30; mm++)
+        {
+            int rec = PuzzleRules.RecommendedMoves(mm);
+            Check(rec > mm && rec <= mm + Math.Max(1, mm / 4) + 1, "coups conseillés pour un minimum de " + mm);
+        }
+        Check(q.RecommendedMoves == PuzzleRules.RecommendedMoves(q.MinMoves), "conseillé du puzzle");
         // Rejouer un puzzle réussi et le faire enfin au minimum : complément jusqu'à la prime « parfait ».
         long before2 = m.Data.money;
         long bonus = m.UpgradePuzzleToPerfect();
