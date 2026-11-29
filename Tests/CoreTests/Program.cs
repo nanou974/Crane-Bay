@@ -457,6 +457,10 @@ static class Program
         Check(R("0.1.9").DownloadUrl.EndsWith("0.1.9"), "sans APK : page de la release");
         Check(UpdateRules.NewerThan(list, "0.1.10") == null, "à jour : rien à proposer");
         Check(UpdateRules.NewerThan(list, "") == null && UpdateRules.NewerThan(null, "0.1.0") == null, "version inconnue : rien à proposer");
+        Check(UpdateRules.ShouldRecheck(-1, 0), "jamais vérifié : on vérifie");
+        Check(!UpdateRules.ShouldRecheck(1000, 1000 + 60), "retour au jeu après 1 min : pas de nouvelle requête");
+        Check(UpdateRules.ShouldRecheck(1000, 1000 + 16 * 60), "retour au jeu après 16 min : on revérifie");
+        Check(UpdateRules.ShouldRecheck(1000, 500), "horloge revenue en arrière : on revérifie");
         var notes = UpdateRules.ShortNotes("## Nouveautés\r\n- **Mini-jeu** Détente\n\n* `XP` x1,1", 600);
         Check(notes == "Nouveautés\n• Mini-jeu Détente\n• XP x1,1", "notes nettoyées : " + notes);
         Check(UpdateRules.ShortNotes(new string('a', 900), 100).Length == 100, "notes raccourcies");
