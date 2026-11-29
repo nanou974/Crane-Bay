@@ -406,7 +406,7 @@ namespace CraneBay.Game
 
         GameObject pauseOverlay;
 
-        /// <summary>Écran de pause : fond sombre (bloque le jeu), "PAUSE", Reprendre / Quitter.</summary>
+        /// <summary>Écran de pause : fond sombre (bloque le jeu), "PAUSE", Reprendre / Quitter / Aide, numéro de version.</summary>
         void BuildPauseOverlay()
         {
             pauseOverlay = new GameObject("Pause", typeof(RectTransform));
@@ -436,6 +436,10 @@ namespace CraneBay.Game
             AddText((RectTransform)help.transform, "Texte", "Aide : à quoi servent les boutons ?", 32, Palette.UiText, TextAnchor.MiddleCenter,
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(500, 110), true);
             help.onClick.AddListener(() => game.OpenHelp());
+
+            // Version installée (utile pour vérifier une mise à jour).
+            AddText(root, "Version", "Version " + Application.version, 30, Palette.UiText, TextAnchor.MiddleCenter,
+                new Vector2(0.5f, 0.5f), new Vector2(0, -380), new Vector2(520, 50), true);
 
             pauseOverlay.SetActive(false);
         }
