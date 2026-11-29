@@ -115,6 +115,20 @@ namespace CraneBay.Core
             return best;
         }
 
+        /// <summary>Délai minimal entre deux vérifications quand le jeu revient au premier plan.</summary>
+        public const double RecheckSeconds = 15 * 60;
+
+        /// <summary>
+        /// Faut-il revérifier en revenant au premier plan ? Android garde souvent le jeu
+        /// en mémoire : le rouvrir depuis l'écran d'accueil ne relance pas l'appli, donc
+        /// une vérification « au démarrage » seule ne voit jamais les nouvelles versions.
+        /// lastCheck &lt; 0 : jamais vérifié.
+        /// </summary>
+        public static bool ShouldRecheck(double lastCheck, double now)
+        {
+            return lastCheck < 0 || now - lastCheck >= RecheckSeconds || now < lastCheck;
+        }
+
         /// <summary>Notes affichées dans le jeu : sans balises Markdown simples, raccourcies.</summary>
         public static string ShortNotes(string body, int maxChars = 600)
         {
