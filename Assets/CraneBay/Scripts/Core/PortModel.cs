@@ -703,7 +703,7 @@ namespace CraneBay.Core
         }
 
         /// <summary>
-        /// Puzzle déjà résolu, rejoué et réussi cette fois en un minimum de coups :
+        /// Puzzle déjà résolu, rejoué et réussi cette fois dans le nombre de coups conseillé :
         /// complète la prime jusqu'à celle d'un « parfait » et compte le parfait.
         /// L'appelant ne doit l'appeler qu'une fois par puzzle (première réussite non parfaite).
         /// </summary>

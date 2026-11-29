@@ -5,7 +5,9 @@
 // Le port est mis en pause pendant le puzzle (voir GameManager.OpenPuzzle).
 // On fait glisser les conteneurs dans leur sens ; le rouge sort par la droite.
 // Un puzzle réussi peut être rejoué (« Rejouer ») pour battre son nombre de coups ;
-// seule la première réussite paie, sauf un complément si on atteint enfin le minimum.
+// seule la première réussite paie, sauf un complément si l'on tient enfin le nombre de coups conseillé.
+// On affiche un nombre de coups « conseillé » (un peu au-dessus du vrai minimum) pour laisser
+// l'espoir de faire mieux ; le minimum n'est révélé que si on l'atteint (« Imbattable ! »).
 // Les puzzles sont générés sur un fil séparé pour ne pas figer l'écran.
 // -----------------------------------------------------------------------------
 using System.Collections.Generic;
@@ -347,7 +349,7 @@ namespace CraneBay.Game
             if (puzzle == null) return;
             puzzleMoves.text = "Coups : " + puzzle.Moves
                 + (solvedOnce ? "   ·   Record : " + bestMoves : "")
-                + "   ·   Minimum : " + puzzle.MinMoves;
+                + "   ·   Conseillé : " + puzzle.RecommendedMoves;
         }
 
         void RestartPuzzle()
@@ -418,9 +420,12 @@ namespace CraneBay.Game
 
         void OnPuzzleSolved()
         {
-            bool perfect = puzzle.Moves <= puzzle.MinMoves;
+            bool perfect = puzzle.Moves <= puzzle.RecommendedMoves;
+            bool unbeatable = puzzle.Moves <= puzzle.MinMoves;
             exitAnim = 0f;
-            string minText = perfect ? " (le minimum !)" : " (minimum : " + puzzle.MinMoves + ")";
+            string minText = unbeatable ? " : imbattable !"
+                : puzzle.Moves < puzzle.RecommendedMoves ? " : mieux que conseillé !"
+                : " (conseillé : " + puzzle.RecommendedMoves + ")";
             if (!rewardGiven)
             {
                 // Première réussite : prime normale (x2 si parfait), on passe au puzzle suivant.
@@ -436,7 +441,7 @@ namespace CraneBay.Game
             }
             else
             {
-                // Puzzle rejoué : on compare au record ; complément si l'on atteint enfin le minimum.
+                // Puzzle rejoué : on compare au record ; complément si l'on tient enfin le conseillé.
                 bool record = puzzle.Moves < bestMoves;
                 int previous = bestMoves;
                 if (record) bestMoves = puzzle.Moves;

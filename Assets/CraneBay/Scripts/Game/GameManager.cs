@@ -318,7 +318,7 @@ namespace CraneBay.Game
             return reward;
         }
 
-        /// <summary>Puzzle rejoué enfin réussi au minimum de coups : complément de prime, son, sauvegarde.</summary>
+        /// <summary>Puzzle rejoué enfin réussi dans le nombre de coups conseillé : complément de prime, son, sauvegarde.</summary>
         public long UpgradePuzzleToPerfect()
         {
             long bonus = Model.UpgradePuzzleToPerfect();

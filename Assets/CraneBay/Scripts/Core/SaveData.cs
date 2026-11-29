@@ -66,7 +66,7 @@ namespace CraneBay.Core
 
         // Mini-jeu de détente « sortez le conteneur rouge ».
         public int puzzlesSolved;             // numéro du prochain puzzle
-        public int puzzlesPerfect;            // résolus en un minimum de coups
+        public int puzzlesPerfect;            // résolus dans le nombre de coups conseillé
 
         // Écran d'aide déjà vu (affiché automatiquement au premier lancement).
         public bool tutorialSeen;
