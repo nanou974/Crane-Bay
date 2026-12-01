@@ -6,7 +6,8 @@
 // La vérification a lieu au lancement ET quand le jeu revient au premier plan
 // (au plus une fois toutes les 15 min) : Android garde souvent le jeu en mémoire,
 // et le rouvrir depuis l'écran d'accueil ne le relance pas.
-// Hors ligne, en cas d'erreur ou dans l'éditeur : rien ne se passe.
+// Hors ligne, en cas d'erreur, dans l'éditeur ou dans la version web (la page
+// charge toujours la dernière version publiée) : rien ne se passe.
 // -----------------------------------------------------------------------------
 using System.Collections;
 using CraneBay.Core;
@@ -27,6 +28,7 @@ namespace CraneBay.Game
         {
             game = gm;
             if (Application.isEditor) return; // la version de l'éditeur n'est pas celle d'un APK publié
+            if (WebPlatform.IsWeb) { game = null; return; } // pas d'APK à proposer dans un navigateur
             StartCheck(3f);
         }
 
