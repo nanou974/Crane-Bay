@@ -7,12 +7,14 @@
 // Toute la scène est construite par code au démarrage : la scène Unity ne
 // contient qu'un objet avec ce composant (et même sans lui, Bootstrap le crée).
 //
+// Le jeu démarre sur l'écran d'accueil (port en pause) ; « Jouer » lance le
+// niveau, et l'on y revient après chaque niveau réussi ou raté.
 // Boucle de jeu :
-//  1. un navire arrive et apporte une série de conteneurs ;
+//  1. un navire arrive avec une heure de départ : il faut le vider avant ;
 //  2. le joueur les range dans le parc avec la grue (règles d'empilage) ;
 //  3. camions / trains (annoncés à l'avance) demandent une couleur précise ;
-//  4. chaque conteneur livré rapporte argent et XP ; les contrats du jour
-//     donnent des primes ; un niveau franchi remet le terminal à zéro ;
+//  4. chaque conteneur livré rapporte de l'argent ; les contrats du jour
+//     donnent des primes ; navires vidés à temps = niveau réussi (1 à 3 étoiles) ;
 //  5. l'argent achète des améliorations (vitesse, attentes, parc, 2e grue).
 // -----------------------------------------------------------------------------
 using System.Collections.Generic;
@@ -56,7 +58,8 @@ namespace CraneBay.Game
         float autosaveTimer, hudTimer, reeferTimer, contractTimer, saveSoonTimer = -1f;
         int lastScreenW, lastScreenH;
         PortTheme appliedTheme = (PortTheme)(-1);
-        bool levelPendingShown;
+        // Fin de niveau : retour à l'accueil une fois la bannière (et la carte au choix) passée.
+        bool returnHome;
 
         public float CraneSpeedMultiplier => Model.CraneMultiplier(TimeUtil.NowUnix);
         public bool SoundMuted => audioManager.Muted;
@@ -92,7 +95,9 @@ namespace CraneBay.Game
             vehiclesRoot.SetParent(world, false);
 
             ship = ShipView.Create(world);
-            ship.Arrived += () => Feedback(null, "Un navire est à quai : déchargez-le !");
+            ship.Arrived += () => Feedback(null, Model.IsMission
+                ? "Mission : posez " + LevelGoals.MissionTarget(Model.PlayerLevel) + " conteneurs en une minute !"
+                : "Cargo à quai : videz-le avant son départ !");
 
             audioManager = gameObject.AddComponent<AudioManager>();
 
@@ -126,8 +131,9 @@ namespace CraneBay.Game
             Model.VehicleSpawned += OnVehicleSpawned;
             Model.VehicleLeaving += OnVehicleLeaving;
             Model.LevelUp += OnLevelUp;
+            Model.LevelFailed += OnLevelFailed;
             Model.TerminalReset += OnTerminalReset;
-            Model.ContractCompleted += c => Feedback(Sfx.Coin, "Contrat rempli : " + c.Describe() + "\n+" + Hud.FormatMoney((long)System.Math.Round(c.rewardMoney * GameRules.IncomeMultiplier(Model.Level(UpgradeType.Revenus)))) + "  +" + c.rewardXp + " XP");
+            Model.ContractCompleted += c => Feedback(Sfx.Coin, "Contrat rempli : " + c.Describe() + "\n+" + Hud.FormatMoney((long)System.Math.Round(c.rewardMoney * GameRules.IncomeMultiplier(Model.Level(UpgradeType.Revenus)))));
             Model.RecordBroken += msg => Feedback(Sfx.Upgrade, msg);
 
             // État chargé : parc et, éventuellement, navire déjà à quai.
@@ -140,8 +146,8 @@ namespace CraneBay.Game
             ApplyProgressVisuals();
             hud.Refresh(now);
 
-            // Premier lancement : écran d'aide avec l'explication de chaque bouton.
-            if (!Model.Data.tutorialSeen) OpenHelp();
+            // On arrive toujours sur l'écran d'accueil (l'aide s'ouvre au premier niveau lancé).
+            OpenHome();
 
             // Nouvelle version publiée sur GitHub ? (silencieux hors ligne)
             gameObject.AddComponent<UpdateChecker>().Init(this);
@@ -223,6 +229,50 @@ namespace CraneBay.Game
         }
 
         // =====================================================================
+        // Écran d'accueil (le port est en pause tant qu'il est affiché)
+        // =====================================================================
+
+        void OpenHome()
+        {
+            returnHome = false;
+            Paused = true;
+            Time.timeScale = 0f;
+            ClearSelection();
+            EndDragGhost();
+            hud.SetPaused(false); // masque l'écran de pause
+            hud.ShowHome();
+            hud.Refresh(TimeUtil.NowUnix);
+        }
+
+        /// <summary>Menu pause : « Retour à l'accueil » (le niveau en cours reste en suspens).</summary>
+        public void GoHome()
+        {
+            OpenHome();
+            audioManager.Play(Sfx.Select);
+            SaveNow();
+        }
+
+        /// <summary>Bouton « Jouer » / « Continuer » de l'accueil.</summary>
+        public void Play()
+        {
+            if (!hud.HomeOpen) return;
+            double now = TimeUtil.NowUnix;
+            if (!Model.LevelStarted)
+            {
+                Model.StartLevel(now, rng);
+                RebuildYardViews(); // mission : le parc commence garni
+            }
+            hud.HideHome();
+            Paused = false;
+            Time.timeScale = 1f;
+            audioManager.Play(Sfx.Select);
+            hud.Refresh(now);
+            SaveNow();
+            // Premier niveau : écran d'aide avec l'explication de chaque élément du jeu.
+            if (!Model.Data.tutorialSeen) OpenHelp();
+        }
+
+        // =====================================================================
         // Mini-jeu de détente (le port est en pause pendant le puzzle)
         // =====================================================================
 
@@ -245,8 +295,12 @@ namespace CraneBay.Game
         {
             if (!hud.PuzzleOpen) return;
             hud.HidePuzzle();
-            Paused = false;
-            Time.timeScale = 1f;
+            // Ouvert depuis l'accueil : on y revient (toujours en pause).
+            if (!hud.HomeOpen)
+            {
+                Paused = false;
+                Time.timeScale = 1f;
+            }
             hud.SetPaused(false);
             audioManager.Play(Sfx.Select);
             SaveNow();
@@ -255,7 +309,7 @@ namespace CraneBay.Game
         // --- Mise à jour disponible ---------------------------------------------
 
         /// <summary>Le joueur n'est occupé par aucun écran (aide, mini-jeu, pause, mise à jour).</summary>
-        public bool CanShowUpdate => !Paused && !hud.HelpOpen && !hud.PuzzleOpen && !hud.UpdateOpen;
+        public bool CanShowUpdate => (!Paused || hud.HomeOpen) && !hud.HelpOpen && !hud.PuzzleOpen && !hud.UpdateOpen && !hud.PanelOpen;
 
         public void OpenUpdate(ReleaseInfo r)
         {
@@ -272,8 +326,11 @@ namespace CraneBay.Game
         {
             if (!hud.UpdateOpen) return;
             hud.HideUpdate();
-            Paused = false;
-            Time.timeScale = 1f;
+            if (!hud.HomeOpen)
+            {
+                Paused = false;
+                Time.timeScale = 1f;
+            }
             audioManager.Play(Sfx.Select);
         }
 
@@ -350,7 +407,8 @@ namespace CraneBay.Game
                     if (hud.UpdateOpen) CloseUpdate();
                     else if (hud.HelpOpen) CloseHelp();
                     else if (hud.PuzzleOpen) ClosePuzzle();
-                    else TogglePause();
+                    else if (hud.PanelOpen) hud.ClosePanel();
+                    else if (!hud.HomeOpen) TogglePause();
                 }
                 return;
             }
@@ -362,10 +420,17 @@ namespace CraneBay.Game
             Model.UpdateShip(now, rng);
             if (Model.ShipNeedsDeparture && ship.IsDocked && !mainCrane.CarriedFromShip)
             {
-                Model.DepartShip(now);
-                Feedback(Sfx.Horn, "Navire déchargé ! Prochain dans " + ChestLogic.Format(Model.SecondsUntilShip(now)));
+                Model.DepartShip(now); // peut terminer le niveau (bannière, retour à l'accueil)
+                if (Model.LevelStarted)
+                    Feedback(Sfx.Horn, "Navire déchargé à temps ! Le suivant arrive dans " + ChestLogic.Format(Model.SecondsUntilShip(now)));
                 SaveSoon();
             }
+
+            // Objectif : navire parti chargé ou mission hors délai = raté ; cadence atteinte = réussi.
+            Model.UpdateLevel(now);
+
+            // Fin de niveau : bannière, puis carte au choix, puis accueil.
+            if (returnHome && !hud.BannerShowing && !Model.HasPendingCard) OpenHome();
 
             // Camions et trains.
             Model.UpdateVehicles(now, rng);
@@ -374,12 +439,6 @@ namespace CraneBay.Game
                 kv.Value.SetPatience(PortModel.PatienceRatio(kv.Key, now));
                 kv.Value.SetFast(PortModel.FastBonusActive(kv.Key, now));
             }
-
-            // Barre d'XP pleine : le niveau attend que les véhicules présents soient servis.
-            bool pending = Model.LevelUpPending;
-            if (pending && !levelPendingShown)
-                Feedback(Sfx.Upgrade, "Barre d'XP pleine ! Servez les camions et trains présents pour passer au niveau " + (Model.PlayerLevel + 1));
-            levelPendingShown = pending;
 
             // Frigorifiques débranchés : la valeur affichée baisse.
             Model.UpdateReefers(dt);
@@ -532,16 +591,28 @@ namespace CraneBay.Game
         void OnLevelUp(LevelUpInfo info)
         {
             // Bilan du niveau : étoiles, prime (multipliée par les étoiles), turbo offert.
-            string details = info.delivered + " livraisons, " + info.fast + " rapides, " + info.missed + " véhicule(s) raté(s)";
+            string details = info.mission
+                ? "Cadence atteinte !"
+                : "Navires vidés en " + ChestLogic.Format(info.usedSeconds) + " sur " + ChestLogic.Format(info.allowedSeconds) + " accordées";
             details += "\nPrime : +" + Hud.FormatMoney(info.reward);
             if (info.stars >= 2) details += " (x" + LevelRules.StarFactor(info.stars).ToString("0.#") + ")";
             if (info.turboSeconds > 0) details += "  +  TURBO " + ChestLogic.Format(info.turboSeconds);
-            if (!string.IsNullOrEmpty(info.unlocks)) details += "\nNouveau : " + info.unlocks;
-            hud.ShowLevelBanner(info.newLevel, details, info.stars);
+            if (!string.IsNullOrEmpty(info.unlocks)) details += "\nNiveau suivant : " + info.unlocks;
+            hud.ShowLevelBanner("NIVEAU RÉUSSI !", details, info.stars);
             fireworks.Play(8);
             audioManager.Play(Sfx.Fanfare);
             ApplyProgressVisuals();
             hud.Refresh(TimeUtil.NowUnix);
+            returnHome = true;
+            SaveSoon();
+        }
+
+        void OnLevelFailed(string reason)
+        {
+            hud.ShowLevelBanner("NIVEAU RATÉ", reason + "\nRetentez votre chance depuis l'accueil.", 0);
+            audioManager.Play(Sfx.Error);
+            hud.Refresh(TimeUtil.NowUnix);
+            returnHome = true;
             SaveSoon();
         }
 
@@ -712,8 +783,6 @@ namespace CraneBay.Game
                     audioManager.Play(Sfx.Drop, 0.7f);
                     audioManager.Play(Sfx.Coin);
                     floating.Spawn(at + new Vector3(0f, 0.6f, 0f), "+" + Hud.FormatMoney(r.earned), Palette.UiGold);
-                    if (r.xp > 0)
-                        floating.Spawn(at + new Vector3(0f, 0.05f, 0f), "+" + r.xp + " XP", new Color(0.55f, 0.85f, 1f));
                     if (r.fast)
                         floating.Spawn(at + new Vector3(0f, 1.1f, 0f), "RAPIDE !", new Color(1f, 0.6f, 0.2f));
                     SaveSoon();

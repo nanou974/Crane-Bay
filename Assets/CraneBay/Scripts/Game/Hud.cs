@@ -33,6 +33,9 @@ namespace CraneBay.Game
         Button pauseButton, contractsButton, soundButton;
         Text moneyText, paceText, infoText, turboText, toastText, soundText, levelText, xpText;
         RectTransform xpFill;
+        Image xpFillImage;
+        static readonly Color GoalColor = new Color(0.35f, 0.75f, 1f);
+        static readonly Color GoalUrgent = new Color(1f, 0.32f, 0.25f);
         CanvasGroup toastGroup;
         float toastTimer;
         readonly Queue<string> toastQueue = new Queue<string>();
@@ -73,6 +76,9 @@ namespace CraneBay.Game
 
         public bool PanelOpen => panel != null && panel.activeSelf;
 
+        /// <summary>La bannière de fin de niveau est encore affichée.</summary>
+        public bool BannerShowing => bannerTimer > 0f;
+
         // =====================================================================
         // Construction
         // =====================================================================
@@ -103,10 +109,9 @@ namespace CraneBay.Game
 
             BuildTopBar();
             BuildStrip();
-            BuildBottomBar();
-            BuildRelaxButton();
             BuildToast();
             BuildBanner();
+            BuildHome();
             BuildPanel();
             BuildCardPanel();
             BuildPauseOverlay();
@@ -147,20 +152,17 @@ namespace CraneBay.Game
             SingleLine(infoText, 18);
             SingleLine(turboText, 18);
 
-            // Droite : les deux coffres.
-            chests[(int)ChestKind.Quotidien] = BuildChest(bar, "Coffre\ndu jour", new Vector2(-20 - ChestWidth - 12, -20), ChestKind.Quotidien);
-            chests[(int)ChestKind.VingtMinutes] = BuildChest(bar, "Coffre\n20 min", new Vector2(-20, -20), ChestKind.VingtMinutes);
+            // Les coffres et les améliorations sont sur l'écran d'accueil (voir HudHome).
         }
 
         // Disposition de la barre du haut (largeur de référence 1080) :
-        // argent à gauche, bloc niveau/XP au centre, coffres à droite.
+        // argent et cadence à gauche, niveau et objectif à droite.
         const float MoneyWidth = 290f;
-        const float ChestWidth = 150f;
-        const float CenterWidth = 420f;
-        // Le bloc central est décalé à droite du centre de l'écran, entre l'argent et les coffres.
-        const float CenterOffset = (MoneyWidth + 28f - 2f * ChestWidth - 52f) * 0.5f;
+        const float CenterWidth = 690f;
+        // Le bloc de l'objectif occupe la place restante à droite de l'argent.
+        const float CenterOffset = 148f;
 
-        /// <summary>Ligne "Niv. 3  [large barre d'XP avec 45 / 120 XP dedans]", au centre.</summary>
+        /// <summary>Ligne "Niv. 3  [large barre d'objectif]", à droite de l'argent.</summary>
         void BuildXpRow(RectTransform bar)
         {
             float left = CenterOffset - CenterWidth * 0.5f;
@@ -176,8 +178,9 @@ namespace CraneBay.Game
             xpFill.anchorMax = new Vector2(0f, 1f);
             xpFill.offsetMin = new Vector2(3, 3);
             xpFill.offsetMax = new Vector2(-3, -3);
-            AddImage(xpFill.gameObject, SpriteFactory.UiRounded, new Color(0.35f, 0.75f, 1f)).raycastTarget = false;
-            // Texte "77 / 98 XP" posé sur la barre.
+            xpFillImage = AddImage(xpFill.gameObject, SpriteFactory.UiRounded, GoalColor);
+            xpFillImage.raycastTarget = false;
+            // Objectif du niveau posé sur la barre (« Départ dans 1:23 », « 5 / 8 par min »…).
             xpText = AddText(back, "XP", "", 26, Color.white, TextAnchor.MiddleCenter,
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(CenterWidth - 125f, 44), true);
         }
@@ -185,7 +188,7 @@ namespace CraneBay.Game
         ChestUi BuildChest(RectTransform bar, string title, Vector2 pos, ChestKind kind)
         {
             var ui = new ChestUi();
-            ui.button = MakeButton(bar, title, new Vector2(1, 1), pos, new Vector2(ChestWidth, 200), Palette.UiButton, out ui.image);
+            ui.button = MakeButton(bar, title, new Vector2(0.5f, 1), pos, new Vector2(HomeTileW, HomeTileH), Palette.UiButton, out ui.image);
             var rt = (RectTransform)ui.button.transform;
             // Petit coffre dessiné avec deux rectangles (couvercle + serrure).
             var box = NewRect("Icone", rt);
@@ -196,14 +199,14 @@ namespace CraneBay.Game
             AddImage(band.gameObject, SpriteFactory.UiRounded, Palette.UiGold).raycastTarget = false;
 
             ui.title = AddText(rt, "Titre", title, 24, Palette.UiText, TextAnchor.MiddleCenter,
-                new Vector2(0.5f, 1), new Vector2(0, -64), new Vector2(ChestWidth - 6, 64), true);
+                new Vector2(0.5f, 1), new Vector2(0, -70), new Vector2(HomeTileW - 6, 64), true);
             ui.timer = AddText(rt, "Timer", "", 32, Palette.UiText, TextAnchor.MiddleCenter,
-                new Vector2(0.5f, 1), new Vector2(0, -140), new Vector2(ChestWidth - 6, 48), true);
+                new Vector2(0.5f, 1), new Vector2(0, -150), new Vector2(HomeTileW - 6, 48), true);
             ui.button.onClick.AddListener(() => game.OpenChest(kind));
             return ui;
         }
 
-        /// <summary>Bandeau "À venir" + boutons Contrats et Son.</summary>
+        /// <summary>Bandeau : Pause et "À venir".</summary>
         void BuildStrip()
         {
             var strip = NewRect("AVenir", safeRoot);
@@ -253,21 +256,12 @@ namespace CraneBay.Game
                 upcomingUi[i] = ui;
             }
 
-            var contracts = contractsButton = MakeButton(strip, "Contrats", new Vector2(1, 0.5f), new Vector2(-112, 0), new Vector2(170, 66), Palette.UiButton, out _);
-            AddText((RectTransform)contracts.transform, "Texte", "Contrats\n& records", 22, Palette.UiText, TextAnchor.MiddleCenter,
-                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(170, 66), true);
-            contracts.onClick.AddListener(TogglePanel);
-
-            var sound = soundButton = MakeButton(strip, "Son", new Vector2(1, 0.5f), new Vector2(-8, 0), new Vector2(96, 66), Palette.UiButton, out _);
-            soundText = AddText((RectTransform)sound.transform, "Texte", "Son", 20, Palette.UiText, TextAnchor.MiddleCenter,
-                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(96, 66), true);
-            sound.onClick.AddListener(() => { game.ToggleSound(); RefreshSound(); });
-            RefreshSound();
+            // Contrats & records et Son sont sur l'écran d'accueil.
         }
 
-        void BuildBottomBar()
+        void BuildBottomBar(RectTransform parent)
         {
-            var bar = NewRect("BarreBas", safeRoot);
+            var bar = NewRect("BarreBas", parent);
             bar.anchorMin = new Vector2(0, 0); bar.anchorMax = new Vector2(1, 0);
             bar.pivot = new Vector2(0.5f, 0);
             bar.sizeDelta = new Vector2(0, BottomBarHeight);
@@ -430,13 +424,19 @@ namespace CraneBay.Game
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(520, 130), true);
             resume.onClick.AddListener(() => game.TogglePause());
 
-            var quit = MakeButton(root, "Quitter", new Vector2(0.5f, 0.5f), new Vector2(0, -130), new Vector2(520, 110), Palette.UiButton, out _);
+            var home = MakeButton(root, "Accueil", new Vector2(0.5f, 0.5f), new Vector2(0, -110), new Vector2(520, 110), Palette.UiButton, out _);
+            ((RectTransform)home.transform).pivot = new Vector2(0.5f, 0.5f);
+            AddText((RectTransform)home.transform, "Texte", "Retour à l'accueil", 40, Palette.UiText, TextAnchor.MiddleCenter,
+                new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(520, 110), true);
+            home.onClick.AddListener(() => game.GoHome());
+
+            var quit = MakeButton(root, "Quitter", new Vector2(0.5f, 0.5f), new Vector2(0, -370), new Vector2(520, 110), Palette.UiButton, out _);
             ((RectTransform)quit.transform).pivot = new Vector2(0.5f, 0.5f);
             AddText((RectTransform)quit.transform, "Texte", "Sauvegarder et quitter", 38, Palette.UiText, TextAnchor.MiddleCenter,
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(520, 110), true);
             quit.onClick.AddListener(() => game.QuitGame());
 
-            var help = MakeButton(root, "Aide", new Vector2(0.5f, 0.5f), new Vector2(0, -270), new Vector2(520, 110), Palette.UiButton, out _);
+            var help = MakeButton(root, "Aide", new Vector2(0.5f, 0.5f), new Vector2(0, -240), new Vector2(520, 110), Palette.UiButton, out _);
             ((RectTransform)help.transform).pivot = new Vector2(0.5f, 0.5f);
             AddText((RectTransform)help.transform, "Texte", "Aide : à quoi servent les boutons ?", 32, Palette.UiText, TextAnchor.MiddleCenter,
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(500, 110), true);
@@ -444,7 +444,7 @@ namespace CraneBay.Game
 
             // Version installée (utile pour vérifier une mise à jour).
             AddText(root, "Version", "Version " + Application.version, 30, Palette.UiText, TextAnchor.MiddleCenter,
-                new Vector2(0.5f, 0.5f), new Vector2(0, -380), new Vector2(520, 50), true);
+                new Vector2(0.5f, 0.5f), new Vector2(0, -480), new Vector2(520, 50), true);
 
             pauseOverlay.SetActive(false);
         }
@@ -536,12 +536,14 @@ namespace CraneBay.Game
             toastText.text = message;
             toastTimer = 2.6f;
             toastGroup.alpha = 1f;
+            toastGroup.transform.SetAsLastSibling(); // visible aussi sur l'accueil
         }
 
         /// <summary>Grande annonce du passage de niveau (avec le feu d'artifice).</summary>
-        public void ShowLevelBanner(int level, string details, int stars = 0)
+        public void ShowLevelBanner(string title, string details, int stars = 0)
         {
-            bannerTitle.text = "NIVEAU " + level + " !";
+            bannerTitle.text = title;
+            banner.SetAsLastSibling();
             // Étoiles gagnées en or, les autres en gris sombre (masquées si stars = 0).
             for (int i = 0; i < bannerStars.Count; i++)
                 foreach (var img in bannerStars[i])
@@ -558,6 +560,7 @@ namespace CraneBay.Game
         void TogglePanel()
         {
             panel.SetActive(!panel.activeSelf);
+            if (panel.activeSelf) panel.transform.SetAsLastSibling();
             if (panel.activeSelf) RefreshPanel(TimeUtil.NowUnix);
         }
 
@@ -575,10 +578,11 @@ namespace CraneBay.Game
             if (Math.Abs(shownMoney - target) < 1) shownMoney = target;
             else shownMoney += (target - shownMoney) * Mathf.Clamp01(Time.unscaledDeltaTime * 10f);
             moneyText.text = FormatMoney((long)Math.Round(shownMoney));
+            if (homeMoney != null) homeMoney.text = moneyText.text;
 
             if (toastTimer > 0f)
             {
-                toastTimer -= Time.deltaTime;
+                toastTimer -= Time.unscaledDeltaTime; // l'accueil met le jeu en pause
                 toastGroup.alpha = Mathf.Clamp01(toastTimer / 0.4f);
                 if (toastTimer <= 0f && toastQueue.Count > 0) DisplayToast(toastQueue.Dequeue());
             }
@@ -604,14 +608,6 @@ namespace CraneBay.Game
         }
 
         /// <summary>Rafraîchit les textes (appelé quelques fois par seconde, pas à chaque image).</summary>
-        /// <summary>« · XP x1,5 » à partir du niveau 2 (multiplicateur d'XP par niveau gagné).</summary>
-        static string XpBonusLabel(int level)
-        {
-            if (level <= 1) return "";
-            double k = LevelRules.XpMultiplier(level);
-            return "  · x" + k.ToString(k < 10 ? "0.0" : "0", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"));
-        }
-
         public void Refresh(double now)
         {
             var m = game.Model;
@@ -622,8 +618,10 @@ namespace CraneBay.Game
             paceText.text = pace + " / min" + (best > 0 ? "   <size=26><color=#FFFFFFAA>record " + best + "</color></size>" : "");
             paceText.color = m.Rate.AtRecord(now) ? Palette.UiGold : Palette.UiText;
             levelText.text = "Niv. " + m.PlayerLevel;
-            xpFill.anchorMax = new Vector2(m.XpRatio, 1f);
-            xpText.text = m.IsMaxLevel ? "MAX" : m.LevelUpPending ? "Niveau prêt !" : m.Data.xp + " / " + LevelRules.XpToNext(m.PlayerLevel) + " XP" + XpBonusLabel(m.PlayerLevel);
+            var goal = m.Goal(now);
+            xpFill.anchorMax = new Vector2(goal.ratio, 1f);
+            xpFillImage.color = goal.urgent ? GoalUrgent : GoalColor;
+            xpText.text = goal.label;
             turboText.text = m.TurboActive(now) ? "TURBO GRUE x2  " + ChestLogic.Format(m.Data.turboEndUnix - now) : "";
 
             for (int i = 0; i < 2; i++)
@@ -675,6 +673,7 @@ namespace CraneBay.Game
 
             if (PanelOpen) RefreshPanel(now);
             RefreshCardPanel(m);
+            RefreshHome();
         }
 
         void RefreshPanel(double now)
@@ -686,7 +685,7 @@ namespace CraneBay.Game
                 if (i >= d.contracts.Count) { ui.desc.text = ""; ui.reward.text = ""; ui.progress.text = ""; ui.fill.anchorMax = new Vector2(0, 1); continue; }
                 var c = d.contracts[i];
                 ui.desc.text = c.Describe();
-                ui.reward.text = "+" + FormatMoney(c.rewardMoney) + "   +" + c.rewardXp + " XP";
+                ui.reward.text = "+" + FormatMoney(c.rewardMoney);
                 ui.progress.text = c.done ? "Terminé" : Math.Min(c.progress, c.target) + " / " + c.target;
                 ui.fill.anchorMax = new Vector2(c.target > 0 ? Mathf.Clamp01((float)c.progress / c.target) : 0f, 1f);
                 ui.fillImage.color = c.done ? Palette.UiGold : Palette.UiGreen;
@@ -695,6 +694,7 @@ namespace CraneBay.Game
             recordsText.text =
                 "Nouveaux contrats dans " + ChestLogic.Format(untilReset) + "\n\n" +
                 "Niveau atteint : " + d.level + "  (" + LevelRules.ThemeNames[(int)LevelRules.ThemeFor(d.level)] + ")\n" +
+                "Étoiles : " + game.Model.TotalStars + "  (" + d.levelStars.Count + " niveau(x) réussi(s), " + d.levelsFailed + " raté(s))\n" +
                 "Conteneurs livrés : " + d.delivered + "\n" +
                 "Livraisons rapides : " + d.fastDeliveries + "\n" +
                 "Navires déchargés : " + d.shipsUnloaded + "\n" +

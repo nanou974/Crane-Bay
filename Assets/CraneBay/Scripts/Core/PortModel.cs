@@ -100,7 +100,17 @@ namespace CraneBay.Core
         public int stars;           // bilan du niveau terminé : 1 à 3 étoiles
         public int baseReward;      // prime avant le bonus des étoiles
         public double turboSeconds; // turbo offert (3 étoiles), 0 sinon
-        public int delivered, fast, missed; // bilan affiché
+        public int delivered, fast, missed; // statistiques du niveau
+        public bool mission;        // c'était une mission spéciale (cadence)
+        public double usedSeconds, allowedSeconds; // navires à l'heure : temps utilisé / accordé
+    }
+
+    /// <summary>Où en est l'objectif du niveau en cours (affiché pendant le jeu).</summary>
+    public struct GoalStatus
+    {
+        public string label;   // texte court sur la barre
+        public float ratio;    // remplissage de la barre (0..1)
+        public bool urgent;    // peu de temps restant (barre rouge)
     }
 
     /// <summary>Les trois cartes proposées en fin de niveau.</summary>
@@ -140,6 +150,8 @@ namespace CraneBay.Core
         double clock;
         double TurboClock => clock;
         public event Action TerminalReset;
+        /// <summary>Niveau raté (navire parti chargé, ou mission hors délai) : message à afficher.</summary>
+        public event Action<string> LevelFailed;
         public event Action<Contract> ContractCompleted;
         public event Action<string> RecordBroken;
 
@@ -171,19 +183,29 @@ namespace CraneBay.Core
         public int Progress => UpgradeSum + (Data.level - 1);
 
         public int PlayerLevel => Data.level;
+
+        /// <summary>Total des meilleures étoiles de tous les niveaux terminés (affiché sur l'accueil).</summary>
+        public int TotalStars
+        {
+            get { int t = 0; foreach (var s in Data.levelStars) t += s; return t; }
+        }
+
+        /// <summary>Meilleures étoiles obtenues au niveau "level" (0 s'il n'est pas encore terminé).</summary>
+        public int StarsOf(int level) =>
+            level >= 1 && level <= Data.levelStars.Count ? Data.levelStars[level - 1] : 0;
+
+        /// <summary>Note les étoiles d'un niveau terminé (on garde la meilleure).</summary>
+        void RecordStars(int level, int stars)
+        {
+            if (level < 1) return;
+            stars = Math.Max(1, Math.Min(3, stars));
+            while (Data.levelStars.Count < level) Data.levelStars.Add(1);
+            Data.levelStars[level - 1] = Math.Max(Data.levelStars[level - 1], stars);
+        }
         public bool IsMaxLevel => Data.level >= LevelRules.MaxLevel;
         public PortTheme Theme => LevelRules.ThemeFor(Data.level);
         public bool HasSecondCrane => Level(UpgradeType.DeuxiemeGrue) >= 1;
 
-        /// <summary>Remplissage de la barre d'XP (0..1).</summary>
-        public float XpRatio
-        {
-            get
-            {
-                int need = LevelRules.XpToNext(Data.level);
-                return need <= 0 ? 1f : (float)Math.Min(1.0, (double)Data.xp / need);
-            }
-        }
 
         public bool TurboActive(double now) => now < Data.turboEndUnix;
 
@@ -367,7 +389,6 @@ namespace CraneBay.Core
             res.ok = true;
             res.earned = gain;
             res.vehicle = v;
-            res.xp = LevelRules.XpFor(c.Color, train, PlayerLevel);
 
             if (v.AllFilled)
             {
@@ -385,13 +406,7 @@ namespace CraneBay.Core
                 StartLeaving(v, now);
             }
 
-            // XP de la livraison puis des contrats éventuels (peuvent faire monter de niveau).
-            int levels = AddXp(res.xp);
-            levels += ProgressContracts(c, train, res.fast);
-            res.levelsGained = levels;
-
-            // Nouveau niveau : le terminal repart de zéro.
-            if (res.levelsGained > 0) ResetTerminal(now);
+            ProgressContracts(c, train, res.fast);
             return res;
         }
 
@@ -442,10 +457,16 @@ namespace CraneBay.Core
         public bool UpdateShip(double now, Random rng)
         {
             clock = Math.Max(clock, now);
-            if (Data.shipDocked || now < Data.nextShipUnix) return false;
+            if (!Data.levelStarted || Data.shipDocked || now < Data.nextShipUnix) return false;
             FillShip(rng);
             Data.shipDocked = true;
             Data.shipDockedSinceUnix = now;
+            // Navire à l'heure : le compte à rebours de départ commence à l'accostage.
+            if (!IsMission)
+            {
+                Data.shipAllowedSeconds = LevelGoals.DeadlineFor(Data.ship.TotalCount(), Data.level);
+                Data.shipDeadlineUnix = now + Data.shipAllowedSeconds;
+            }
             ShipArrived?.Invoke();
             return true;
         }
@@ -482,8 +503,19 @@ namespace CraneBay.Core
         {
             if (!Data.shipDocked) return;
             Data.shipDocked = false;
-            Data.nextShipUnix = now + GameRules.ShipInterval(Level(UpgradeType.AttenteNavires));
+            Data.nextShipUnix = now + LevelGoals.NextShipDelay(Level(UpgradeType.AttenteNavires));
             Data.shipsUnloaded++;
+            bool levelDone = false;
+            if (Data.levelStarted && !IsMission && Data.shipAllowedSeconds > 0)
+            {
+                double used = Math.Max(0, Math.Min(Data.shipAllowedSeconds, now - Data.shipDockedSinceUnix));
+                Data.levelUsedSeconds += used;
+                Data.levelAllowedSeconds += Data.shipAllowedSeconds;
+                Data.levelShipsDone++;
+                Data.shipDeadlineUnix = 0;
+                Data.shipAllowedSeconds = 0;
+                levelDone = Data.levelShipsDone >= LevelGoals.ShipsFor(Data.level);
+            }
             if (Data.shipDockedSinceUnix > 0)
             {
                 double t = now - Data.shipDockedSinceUnix;
@@ -495,6 +527,8 @@ namespace CraneBay.Core
                 }
             }
             ShipDeparting?.Invoke();
+            // Dernier navire du niveau déchargé à temps : niveau réussi.
+            if (levelDone) CompleteLevel(now, LevelGoals.ShipStars(Data.levelUsedSeconds, Data.levelAllowedSeconds));
         }
 
         public double SecondsUntilShip(double now) => Data.shipDocked ? 0 : Math.Max(0, Data.nextShipUnix - now);
@@ -511,18 +545,11 @@ namespace CraneBay.Core
         public Vehicle UpdateVehicles(double now, Random rng)
         {
             clock = Math.Max(clock, now);
+            if (!Data.levelStarted) return null; // niveau pas encore lancé : rien n'arrive
             for (int i = 0; i < vehicles.Count; i++)
             {
                 var v = vehicles[i];
                 if (v.state == VehicleState.EnAttente && now >= v.deadlineUnix) StartLeaving(v, now);
-            }
-
-            // Niveau en attente : il est validé dès que les véhicules présents sont partis
-            // ou servis. En attendant, aucun nouveau véhicule n'arrive.
-            if (LevelUpPending)
-            {
-                TryLevelUp(now);
-                return null;
             }
 
             RefillUpcoming(rng);
@@ -771,6 +798,8 @@ namespace CraneBay.Core
             if (!Data.shipDocked) Data.nextShipUnix += seconds;
             if (Data.shipDockedSinceUnix > 0) Data.shipDockedSinceUnix += seconds;
             if (Data.turboEndUnix > 0) Data.turboEndUnix += seconds;
+            if (Data.shipDeadlineUnix > 0) Data.shipDeadlineUnix += seconds;
+            if (Data.missionStartUnix > 0) Data.missionStartUnix += seconds;
             nextVehicleUnix += seconds;
             Rate.Shift(seconds);
             foreach (var v in vehicles)
@@ -817,80 +846,156 @@ namespace CraneBay.Core
             TerminalReset?.Invoke();
         }
 
-        /// <summary>
-        /// La barre d'XP est pleine mais le niveau n'est pas encore validé :
-        /// il faut d'abord servir (ou laisser partir) les camions et trains présents.
-        /// </summary>
-        public bool LevelUpPending => !IsMaxLevel && Data.xp >= LevelRules.XpToNext(Data.level);
+        // --- Objectif du niveau ------------------------------------------------
 
-        /// <summary>Un camion ou un train présent attend encore des conteneurs.</summary>
-        public bool VehiclesWaiting
-        {
-            get
-            {
-                foreach (var v in vehicles) if (v.state != VehicleState.Depart && !v.AllFilled) return true;
-                return false;
-            }
-        }
+        /// <summary>Le niveau en cours est une mission spéciale (cadence) ?</summary>
+        public bool IsMission => LevelGoals.IsMission(Data.level);
+
+        /// <summary>Le niveau a été lancé (sinon rien n'arrive : on attend « Jouer » sur l'accueil).</summary>
+        public bool LevelStarted => Data.levelStarted;
 
         /// <summary>
-        /// Valide un passage de niveau en attente dès que plus aucun véhicule n'attend.
-        /// Remet alors le terminal à zéro. Renvoie le nombre de niveaux gagnés.
+        /// Lance (ou relance) le niveau en cours : terminal vidé, compteurs à zéro.
+        /// Mission spéciale : le parc commence avec quelques conteneurs.
         /// </summary>
-        public int TryLevelUp(double now)
+        public void StartLevel(double now, Random rng)
         {
             clock = Math.Max(clock, now);
-            int gained = ApplyLevels();
-            if (gained > 0) ResetTerminal(now);
-            return gained;
+            ResetTerminal(now);
+            Data.levelStarted = true;
+            Data.levelShipsDone = 0;
+            Data.levelUsedSeconds = 0;
+            Data.levelAllowedSeconds = 0;
+            Data.shipDeadlineUnix = 0;
+            Data.shipAllowedSeconds = 0;
+            Data.levelDelivered = Data.levelFast = Data.levelMissed = 0;
+            Data.nextShipUnix = now + 2;
+            Rate = new MoveRate(Data.bestPerMinute); // la minute repart de zéro
+            Data.missionStartUnix = IsMission ? now : 0;
+            if (IsMission) PrefillYard(rng, LevelGoals.MissionYardStart);
+        }
+
+        /// <summary>Pose quelques conteneurs dans le parc (rangées débloquées, piles basses).</summary>
+        void PrefillYard(Random rng, int count)
+        {
+            var free = new List<int>();
+            for (int i = 0; i < count; i++)
+            {
+                var c = LevelRules.RollContainer(rng, Data.level, Data.nextContainerId);
+                c.reefer = false; // pas de frigorifique qui s'abîme d'entrée
+                c.hazard = false;
+                c.size = 40;
+                free.Clear();
+                for (int s = 0; s < Data.yard.SlotCount; s++)
+                    if (IsYardSlotUnlocked(s) && Data.yard.Height(s) < 2 && CheckYardPlace(s, c) == PlaceError.Aucune) free.Add(s);
+                if (free.Count == 0) break;
+                Data.nextContainerId++;
+                Data.yard.Place(free[rng.Next(free.Count)], c);
+            }
         }
 
         /// <summary>
-        /// Ajoute de l'XP. Le passage de niveau n'a lieu que si aucun camion ou
-        /// train présent n'attend de conteneur ; sinon il reste en attente
-        /// (voir LevelUpPending / TryLevelUp). Renvoie le nombre de niveaux gagnés.
+        /// Vérifie l'objectif (à appeler à chaque image, hors pause) : navire parti
+        /// encore chargé = raté ; mission : cadence atteinte = réussi, temps écoulé = raté.
         /// </summary>
-        public int AddXp(int amount)
+        public void UpdateLevel(double now)
         {
-            if (amount <= 0 || IsMaxLevel) return 0;
-            Data.xp += amount;
-            return ApplyLevels();
+            clock = Math.Max(clock, now);
+            if (!Data.levelStarted) return;
+            if (IsMission)
+            {
+                int target = LevelGoals.MissionTarget(Data.level);
+                double elapsed = now - Data.missionStartUnix;
+                if (Rate.Current(now) >= target) CompleteLevel(now, LevelGoals.MissionStars(elapsed));
+                else if (elapsed >= LevelGoals.MissionSeconds)
+                    FailLevel(now, "Temps écoulé : la cadence de " + target + " conteneurs à la minute n'a pas été atteinte.");
+                return;
+            }
+            if (Data.shipDocked && Data.shipDeadlineUnix > 0 && now >= Data.shipDeadlineUnix && !Data.ship.IsEmpty)
+                FailLevel(now, "Le navire est parti avant d'être entièrement déchargé !");
         }
 
-        int ApplyLevels()
+        /// <summary>Niveau réussi : étoiles, prime, carte au choix, niveau suivant (lancé depuis l'accueil).</summary>
+        void CompleteLevel(double now, int stars)
         {
-            if (!LevelUpPending || VehiclesWaiting) return 0;
-            int gained = 0;
-            while (!IsMaxLevel && Data.xp >= LevelRules.XpToNext(Data.level))
+            int finished = Data.level;
+            bool mission = IsMission;
+            stars = Math.Max(1, Math.Min(3, stars));
+            RecordStars(finished, stars);
+            if (!IsMaxLevel) Data.level++;
+            int baseReward = LevelRules.LevelUpReward(finished + 1);
+            var info = new LevelUpInfo
             {
-                Data.xp -= LevelRules.XpToNext(Data.level);
-                Data.level++;
-                gained++;
-                // Bilan en étoiles du niveau qui se termine (le premier, si plusieurs d'un coup).
-                int stars = gained == 1 ? LevelRules.Stars(Data.levelDelivered, Data.levelFast, Data.levelMissed) : 1;
-                int baseReward = LevelRules.LevelUpReward(Data.level);
-                var info = new LevelUpInfo
-                {
-                    newLevel = Data.level,
-                    baseReward = baseReward,
-                    stars = stars,
-                    reward = (int)Math.Round(baseReward * LevelRules.StarFactor(stars)),
-                    turboSeconds = stars >= 3 ? LevelRules.ThreeStarTurboSeconds : 0,
-                    delivered = Data.levelDelivered,
-                    fast = Data.levelFast,
-                    missed = Data.levelMissed,
-                    unlockedColor = LevelRules.ColorUnlockedAt(Data.level),
-                    unlocks = LevelRules.UnlocksAt(Data.level),
-                };
-                Data.levelDelivered = Data.levelFast = Data.levelMissed = 0;
-                Data.pendingCards = Math.Min(5, Data.pendingCards + 1);
-                AddMoney(info.reward);
-                if (info.turboSeconds > 0)
-                    Data.turboEndUnix = Math.Max(Data.turboEndUnix, TurboClock) + info.turboSeconds;
-                LevelUp?.Invoke(info);
+                newLevel = Data.level,
+                baseReward = baseReward,
+                stars = stars,
+                reward = (int)Math.Round(baseReward * LevelRules.StarFactor(stars)),
+                turboSeconds = stars >= 3 ? LevelRules.ThreeStarTurboSeconds : 0,
+                delivered = Data.levelDelivered,
+                fast = Data.levelFast,
+                missed = Data.levelMissed,
+                mission = mission,
+                usedSeconds = Data.levelUsedSeconds,
+                allowedSeconds = Data.levelAllowedSeconds,
+                unlockedColor = Data.level > finished ? LevelRules.ColorUnlockedAt(Data.level) : -1,
+                unlocks = Data.level > finished ? LevelRules.UnlocksAt(Data.level) : "",
+            };
+            Data.levelStarted = false;
+            Data.shipDeadlineUnix = 0;
+            Data.pendingCards = Math.Min(5, Data.pendingCards + 1);
+            AddMoney(info.reward);
+            if (info.turboSeconds > 0)
+                Data.turboEndUnix = Math.Max(Data.turboEndUnix, TurboClock) + info.turboSeconds;
+            ResetTerminal(now);
+            LevelUp?.Invoke(info);
+        }
+
+        void FailLevel(double now, string reason)
+        {
+            Data.levelStarted = false;
+            Data.shipDeadlineUnix = 0;
+            Data.levelsFailed++;
+            ResetTerminal(now);
+            LevelFailed?.Invoke(reason);
+        }
+
+        /// <summary>Barre d'objectif affichée pendant le niveau.</summary>
+        public GoalStatus Goal(double now)
+        {
+            var g = new GoalStatus();
+            if (!Data.levelStarted) { g.label = "Niveau " + Data.level; return g; }
+            if (IsMission)
+            {
+                int target = LevelGoals.MissionTarget(Data.level);
+                int cur = Rate.Current(now);
+                double left = LevelGoals.MissionSeconds - (now - Data.missionStartUnix);
+                g.label = cur + " / " + target + " par min  ·  " + Clock(left);
+                g.ratio = (float)Math.Min(1.0, (double)cur / target);
+                g.urgent = left < 30;
+                return g;
             }
-            if (IsMaxLevel) Data.xp = 0;
-            return gained;
+            int n = LevelGoals.ShipsFor(Data.level);
+            int k = Math.Min(n, Data.levelShipsDone + 1);
+            string ships = n > 1 ? "Navire " + k + "/" + n + "  ·  " : "";
+            if (Data.shipDocked && Data.shipDeadlineUnix > 0)
+            {
+                double left = Data.shipDeadlineUnix - now;
+                g.label = ships + "Départ dans " + Clock(left);
+                g.ratio = Data.shipAllowedSeconds > 0 ? (float)Math.Max(0, Math.Min(1, left / Data.shipAllowedSeconds)) : 0f;
+                g.urgent = left < 15;
+            }
+            else
+            {
+                g.label = ships + "Navire en approche";
+                g.ratio = 1f;
+            }
+            return g;
+        }
+
+        static string Clock(double seconds)
+        {
+            int s = (int)Math.Ceiling(Math.Max(0, seconds));
+            return s / 60 + ":" + (s % 60).ToString("00");
         }
 
         // =====================================================================
@@ -908,9 +1013,8 @@ namespace CraneBay.Core
         }
 
         /// <summary>Fait progresser les contrats. Renvoie le nombre de niveaux gagnés grâce aux récompenses.</summary>
-        int ProgressContracts(ContainerInfo c, bool train, bool fast)
+        void ProgressContracts(ContainerInfo c, bool train, bool fast)
         {
-            int levels = 0;
             foreach (var k in Data.contracts)
             {
                 if (!ContractRules.Matches(k, c, train, fast)) continue;
@@ -919,9 +1023,7 @@ namespace CraneBay.Core
                 k.done = true;
                 AddMoney((long)Math.Round(k.rewardMoney * GameRules.IncomeMultiplier(Level(UpgradeType.Revenus))));
                 ContractCompleted?.Invoke(k);
-                levels += AddXp(k.rewardXp);
             }
-            return levels;
         }
 
         // =====================================================================

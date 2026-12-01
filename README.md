@@ -29,27 +29,43 @@ Gratuit, sans publicité ni achat intégré, distribué en APK hors store.
 enfoui, il faut d'abord déplacer ceux qui sont au-dessus. Un véhicule qui attend trop longtemps (jauge de
 patience) repart à vide.
 
-**Niveaux :** chaque conteneur livré rapporte des XP (1 à 12 selon la couleur, +50 % en train). Quand la
-barre d'XP est pleine, on passe au niveau suivant (30 niveaux, +30 % d'XP requis à chaque niveau, mais chaque niveau gagné multiplie aussi les gains d'XP des livraisons par 1,1, cumulé : x1,5 au niveau 5, x4,2 au niveau 16 ; le multiplicateur s'affiche sur la barre d'XP) :
-- le niveau n'est validé qu'une fois **tous les camions et trains présents servis** (ou partis) : la barre
-  affiche « Niveau prêt ! » et aucun nouveau véhicule n'arrive en attendant ;
+**Écran d'accueil :** le jeu s'ouvre sur l'accueil, et on y revient après chaque niveau (réussi ou raté) ou
+depuis le menu pause (« Retour à l'accueil »). Le port y est en pause. On y trouve l'argent, le **total
+d'étoiles**, le bouton Son, la carte du **niveau en cours** (objectif, meilleures étoiles, bouton Jouer /
+Continuer), les deux coffres, Détente, Contrats & records, Aide et, en bas, les améliorations
+(`Game/HudHome.cs`). L'écran de jeu ne garde que l'argent et la cadence, le niveau avec sa barre
+d'objectif, Pause et « À venir ».
+
+**Niveaux (30) :** chaque niveau se lance depuis l'accueil et a un objectif (`Core/LevelGoals.cs`) :
+- *Navires à l'heure* : un cargo arrive avec une **heure de départ** (compte à rebours dès l'accostage :
+  20 s + 10 s par conteneur au niveau 1, puis de moins en moins, 5 s minimum). Il faut le vider (vers le
+  parc ou les véhicules) avant son départ. 1 navire par niveau jusqu'au niveau 6, 2 du 7 au 12, puis 3.
+  Un navire qui part encore chargé = **niveau raté**, à rejouer depuis l'accueil.
+- *Mission spéciale* aux niveaux 10, 20 et 30 : atteindre une **cadence** de 8, 11 puis 14 conteneurs posés
+  en une minute, en moins de 3 min. Le parc commence avec 10 conteneurs.
+- La pause, l'accueil et le mini-jeu arrêtent les comptes à rebours.
+
+À chaque niveau réussi :
 - prime en argent (50 $ × le nouveau niveau) ;
 - **les améliorations coûtent plus cher** : +12 % par niveau de joueur (composé), en plus de la hausse
   propre à chaque niveau d'amélioration ;
-- **le terminal se réinitialise** : parc et navire vidés, véhicules renvoyés, un nouveau navire arrive.
+- **le terminal se réinitialise** au lancement du niveau suivant : parc et navire vidés, véhicules renvoyés.
   L'argent, les améliorations et les coffres sont conservés ;
 - de nouvelles couleurs apparaissent : vert au niveau 2, rouge au niveau 4, doré au niveau 6. Au niveau 1,
   il n'y a que du blanc et du bleu ;
 - les navires arrivent plus chargés : +1 conteneur tous les 3 niveaux.
 
-Les règles sont dans `Core/LevelRules.cs`.
+Les déblocages sont dans `Core/LevelRules.cs`.
 
 **Fin de niveau :**
-- *Étoiles* : la bannière fait le bilan du niveau, de 1 à 3 étoiles. On a 1 étoile d'office, +1 si au plus un
-  véhicule est reparti sans être servi, et +1 si au moins un quart des livraisons ont eu le bonus rapidité.
-  La prime de niveau est multipliée par 1, 1,5 ou 2, et 3 étoiles offrent un turbo de grue de 2 min.
+- *Étoiles* : navires à l'heure : 3 étoiles si l'on a utilisé au plus la moitié du temps accordé, 2 jusqu'aux
+  trois quarts, sinon 1. Mission : 3 étoiles si la cadence est atteinte en 1 min 20 au plus, 2 en 2 min.
+  La meilleure note de chaque niveau est gardée ; leur somme est le total de l'accueil (les niveaux franchis
+  avant cette version comptent 1 étoile). La prime est multipliée par 1, 1,5 ou 2, et 3 étoiles offrent un
+  turbo de grue de 2 min.
 - *Carte au choix* : ensuite, le joueur choisit une récompense parmi trois cartes : de l'argent
-  (100 $ × niveau), un turbo de 3 min, ou un niveau gratuit sur l'amélioration la moins chère.
+  (100 $ × niveau), un turbo de 3 min, ou un niveau gratuit sur l'amélioration la moins chère. Puis retour
+  à l'accueil.
 
 **Série de jours :** le coffre du jour suit une série de 7 jours (« Jour 3/7 » sur le bouton). Chaque jour
 d'affilée ajoute +25 % d'argent, jusqu'à x2,5 au 7e jour, qui offre aussi un long turbo. Une absence de plus
@@ -72,11 +88,10 @@ sifflements et détonations), une fanfare et une bannière qui annonce la prime 
   comprises) si une version plus récente existe. Si oui, une fenêtre montre ses notes avec « Télécharger »
   (ouvre l'APK dans le navigateur, à installer par-dessus : la partie est conservée) et « Plus tard ».
   Hors ligne ou en cas d'erreur, rien ne s'affiche (`Core/UpdateRules.cs`, `Game/UpdateChecker.cs`).
-- *Écran d'aide* : au premier lancement, le jeu s'assombrit, chaque bouton est entouré d'un cadre doré
+- *Écran d'aide* : au premier niveau lancé, le jeu s'assombrit, chaque élément est entouré d'un cadre doré
   numéroté et une fiche explique comment jouer et à quoi sert chaque numéro (port en pause). On le revoit
-  depuis le menu pause (« Aide »).
-- *Mini-jeu « Détente »* : le gros bouton rond flottant Détente (en bas à droite, il clignote pendant l'attente du navire)
-  ouvre un puzzle : un petit parc de 6 x 6 cases où l'on fait glisser les conteneurs dans leur sens pour
+  depuis le menu pause (« Aide ») ; le bouton Aide de l'accueil explique l'accueil.
+- *Mini-jeu « Détente »* : le gros bouton rond Détente de l'accueil ouvre un puzzle : un petit parc de 6 x 6 cases où l'on fait glisser les conteneurs dans leur sens pour
   sortir le conteneur rouge par la droite. Le port est en pause pendant le puzzle. Les puzzles sont générés
   et vérifiés par un solveur (toujours résolubles, difficulté progressive) ; chacun rapporte 25 $ x niveau,
   doublés si on le résout en un minimum de coups (`Core/SlidePuzzle.cs`).
@@ -86,7 +101,7 @@ sifflements et détonations), une fanfare et une bannière qui annonce la prime 
 - *Commandes à venir* : le bandeau « À venir » montre les 3 prochains véhicules et leurs couleurs.
 - *Bonus rapidité* : +20 % si le conteneur est livré dans les 10 s après l'arrivée du véhicule.
 - *Contrats du jour* : 3 objectifs renouvelés chaque jour (ex. « livrer 5 rouges en train »), avec prime
-  en argent et en XP.
+  en argent.
 - *Météo et jour/nuit* : un cycle jour/nuit de 10 min (lampadaires la nuit). Le vent ralentit la grue de
   15 %, la pluie de 5 %.
 - *Ports à thème* : port tempéré, puis tropical au niveau 10 et polaire au niveau 20 (eau, quai, végétation).
@@ -195,7 +210,8 @@ Assets/CraneBay/Scripts/
 │   ├── GameRules.cs     Équilibrage : valeurs, améliorations, timers, tailles du parc
 │   ├── StackGrid.cs     Piles de conteneurs : on ne prend que le dessus, hauteur max
 │   ├── PortModel.cs     Règles du terminal : navires, véhicules, demandes, paiement, coffres
-│   ├── LevelRules.cs    Niveaux : XP, seuils, primes, déblocages, thèmes, tirage des conteneurs
+│   ├── LevelRules.cs    Niveaux : primes, déblocages, thèmes, tirage des conteneurs
+│   ├── LevelGoals.cs    Objectifs : navires à l'heure, missions de cadence, étoiles
 │   ├── Contracts.cs     Contrats du jour
 │   ├── MusicSynth.cs    Musique d'ambiance synthétisée (4 styles, tropical par défaut)
 │   ├── Ambience.cs      Cycle jour/nuit et météo (déterministes, basés sur l'heure)
@@ -232,7 +248,7 @@ véhicules se règle dans `PortModel.cs` (`TruckPatience`, `TrainPatience`).
 ### Sauvegarde
 
 Le fichier `cranebay_save.json` est écrit dans `Application.persistentDataPath`. Sur Android, c'est
-`Android/data/com.cranebay.prototype/files/`. Il contient l'argent, le niveau et les XP, les niveaux d'amélioration, le parc,
+`Android/data/com.cranebay.prototype/files/`. Il contient l'argent, le niveau et les étoiles, les niveaux d'amélioration, le parc,
 le navire à quai, les horodatages des coffres et du prochain navire. La sauvegarde a lieu toutes les
 10 s, après chaque achat ou coffre, et quand l'application passe en arrière-plan.
 

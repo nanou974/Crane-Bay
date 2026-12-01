@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------------
-// Crane Bay - Écran d'aide (affiché au premier lancement, puis depuis le menu pause).
+// Crane Bay - Écran d'aide (premier niveau lancé, menu pause, bouton Aide de l'accueil).
 //
 // Le jeu est assombri ; chaque élément de l'interface est entouré d'un cadre doré
 // avec un numéro, et une fiche au centre explique « comment jouer » puis à quoi
@@ -18,6 +18,9 @@ namespace CraneBay.Game
         {
             public RectTransform[] targets;
             public RectTransform ring, badge;
+            public Text number;
+            public string label;
+            public bool home;      // élément de l'écran d'accueil (sinon de l'écran de jeu)
         }
 
         GameObject helpRoot;
@@ -25,18 +28,25 @@ namespace CraneBay.Game
 
         public bool HelpOpen => helpRoot != null && helpRoot.activeSelf;
 
+        // Écran de jeu, puis écran d'accueil : chaque aide ne montre que les éléments visibles.
         static readonly string[] HelpLabels =
         {
-            "<b>Argent</b> : il sert à acheter les améliorations.",
-            "<b>Niveau et XP</b> : chaque livraison remplit la barre. Niveau suivant = prime et nouveautés.",
-            "<b>Coffres</b> : un cadeau chaque jour et toutes les 20 minutes.",
-            "<b>Pause</b> : arrête le temps du port.",
+            "<b>Argent et cadence</b> : l'argent gagné, et les conteneurs posés pendant la dernière minute.",
+            "<b>Objectif</b> : le temps avant le départ du navire (ou la cadence à tenir pendant une mission).",
+            "<b>Pause</b> : arrête le temps du port ; on y trouve aussi le retour à l'accueil.",
             "<b>À venir</b> : les prochains camions et trains, avec leurs couleurs.",
+            "<b>Étoiles</b> : le total gagné sur tous les niveaux (jusqu'à 3 par niveau).",
+            "<b>Niveau</b> : son objectif et le bouton pour le lancer.",
+            "<b>Coffres</b> : un cadeau chaque jour et toutes les 20 minutes.",
+            "<b>Détente</b> : mini-jeu de conteneurs.",
             "<b>Contrats & records</b> : les missions du jour et vos meilleurs scores.",
-            "<b>Son</b> : sons et musique, sons seuls, ou muet.",
+            "<b>Aide</b> : cet écran.",
             "<b>Améliorations</b> : grue plus rapide, navires plus fréquents, revenus…",
-            "<b>Détente</b> : mini-jeu de conteneurs, le port est en pause.",
+            "<b>Son</b> : sons et musique, sons seuls, ou muet.",
         };
+        const int FirstHomeHelp = 4;
+
+        Text helpHow, helpLegend;
 
         void BuildHelp()
         {
@@ -51,19 +61,22 @@ namespace CraneBay.Game
             // Cibles, dans le même ordre que HelpLabels.
             var targets = new List<RectTransform[]>
             {
-                new[] { moneyText.rectTransform },
+                new[] { moneyText.rectTransform, paceText.rectTransform },
                 new[] { levelText.rectTransform, (RectTransform)xpText.transform.parent },
-                new[] { (RectTransform)chests[0].button.transform, (RectTransform)chests[1].button.transform },
                 new[] { (RectTransform)pauseButton.transform },
                 UpcomingRects(),
-                new[] { (RectTransform)contractsButton.transform },
-                new[] { (RectTransform)soundButton.transform },
-                UpgradeRects(),
+                new[] { homeStars.rectTransform, homeStarIcon },
+                new[] { homeLevel.rectTransform, (RectTransform)homePlayButton.transform },
+                new[] { (RectTransform)chests[0].button.transform, (RectTransform)chests[1].button.transform },
                 new[] { (RectTransform)relaxButton.transform },
+                new[] { (RectTransform)contractsButton.transform },
+                new[] { (RectTransform)homeHelpButton.transform },
+                UpgradeRects(),
+                new[] { (RectTransform)soundButton.transform },
             };
             for (int i = 0; i < targets.Count; i++)
             {
-                var item = new HelpItem { targets = targets[i] };
+                var item = new HelpItem { targets = targets[i], label = HelpLabels[i], home = i >= FirstHomeHelp };
                 item.ring = NewRect("Cadre" + (i + 1), root);
                 item.ring.anchorMin = item.ring.anchorMax = item.ring.pivot = new Vector2(0.5f, 0.5f);
                 AddImage(item.ring.gameObject, SpriteFactory.UiRing, Palette.UiGold).raycastTarget = false;
@@ -73,7 +86,7 @@ namespace CraneBay.Game
                 var b = AddImage(item.badge.gameObject, SpriteFactory.Circle, Palette.UiGold);
                 b.type = Image.Type.Simple;
                 b.raycastTarget = false;
-                var n = AddText(item.badge, "N", (i + 1).ToString(), 34, new Color(0.1f, 0.1f, 0.15f), TextAnchor.MiddleCenter,
+                var n = item.number = AddText(item.badge, "N", (i + 1).ToString(), 34, new Color(0.1f, 0.1f, 0.15f), TextAnchor.MiddleCenter,
                     new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(54, 54), true);
                 n.GetComponent<Outline>().enabled = false;
                 helpItems.Add(item);
@@ -86,19 +99,11 @@ namespace CraneBay.Game
             AddImage(card.gameObject, SpriteFactory.UiRounded, new Color(0.1f, 0.12f, 0.18f, 0.97f)).raycastTarget = false;
             AddText(card, "Titre", "Bienvenue au port !", 54, Palette.UiGold, TextAnchor.MiddleCenter,
                 new Vector2(0.5f, 1), new Vector2(0, -20), new Vector2(960, 70), true);
-            var how = AddText(card, "CommentJouer",
-                "Touchez un conteneur du navire, puis sa destination : le parc, ou le camion / train qui demande cette couleur. " +
-                "Vous pouvez aussi le faire glisser. Livrez vite : chaque véhicule a une jauge de patience.",
+            var how = helpHow = AddText(card, "CommentJouer", "",
                 30, Palette.UiText, TextAnchor.UpperLeft, new Vector2(0.5f, 1), new Vector2(0, -100), new Vector2(940, 150), true);
             how.supportRichText = true;
 
-            var legend = new System.Text.StringBuilder();
-            for (int i = 0; i < HelpLabels.Length; i++)
-            {
-                if (i > 0) legend.Append('\n');
-                legend.Append("<color=#FFD23F>").Append(i + 1).Append("</color>  ").Append(HelpLabels[i]);
-            }
-            var list = AddText(card, "Legende", legend.ToString(), 28, Palette.UiText, TextAnchor.UpperLeft,
+            var list = helpLegend = AddText(card, "Legende", "", 28, Palette.UiText, TextAnchor.UpperLeft,
                 new Vector2(0.5f, 1), new Vector2(0, -262), new Vector2(940, 600), true);
             list.supportRichText = true;
             list.lineSpacing = 1.05f;
@@ -129,9 +134,33 @@ namespace CraneBay.Game
             return r;
         }
 
+        const string HowToPlay =
+            "Touchez un conteneur du navire, puis sa destination : le parc, ou le camion / train qui demande cette couleur. " +
+            "Vous pouvez aussi le faire glisser. Videz le navire avant son départ !";
+        const string HowHome =
+            "Chaque niveau se lance d'ici : déchargez les navires à l'heure pour gagner jusqu'à 3 étoiles. " +
+            "Tous les 10 niveaux, une mission spéciale de cadence.";
+
         public void ShowHelp()
         {
             ClosePanel();
+            // Aide de l'écran affiché : accueil ou jeu. Numéros recalculés en conséquence.
+            bool home = HomeOpen;
+            helpHow.text = home ? HowHome : HowToPlay;
+            var legend = new System.Text.StringBuilder();
+            int n = 0;
+            foreach (var item in helpItems)
+            {
+                bool show = item.home == home;
+                item.ring.gameObject.SetActive(show);
+                item.badge.gameObject.SetActive(show);
+                if (!show) continue;
+                n++;
+                item.number.text = n.ToString();
+                if (n > 1) legend.Append('\n');
+                legend.Append("<color=#FFD23F>").Append(n).Append("</color>  ").Append(item.label);
+            }
+            helpLegend.text = legend.ToString();
             helpRoot.SetActive(true);
             helpRoot.transform.SetAsLastSibling();
             PlaceHelpRings();
@@ -151,6 +180,7 @@ namespace CraneBay.Game
             var root = (RectTransform)helpRoot.transform;
             foreach (var item in helpItems)
             {
+                if (!item.ring.gameObject.activeSelf) continue;
                 Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
                 foreach (var t in item.targets)
                 {

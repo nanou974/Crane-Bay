@@ -1,16 +1,16 @@
 // -----------------------------------------------------------------------------
-// Crane Bay - Niveaux du joueur (XP) et ce qu'ils débloquent.
+// Crane Bay - Niveaux du joueur et ce qu'ils débloquent.
 //
-// Chaque conteneur livré rapporte des points d'expérience (XP) selon sa
-// couleur (+50 % en train). Quand la barre d'XP est pleine, on passe au niveau
-// suivant : prime en argent, remise à zéro du terminal, et le jeu s'enrichit :
+// Un niveau se gagne en remplissant son objectif (voir LevelGoals : navires à
+// l'heure, mission de cadence tous les 10 niveaux). Niveau suivant : prime en
+// argent, remise à zéro du terminal, et le jeu s'enrichit :
 //  - nouvelles couleurs (vert niv. 2, rouge niv. 4, doré niv. 6) ;
 //  - nouveaux types : 20 pieds (niv. 2), frigorifiques (niv. 3),
 //    matières dangereuses (niv. 5) ;
 //  - navires plus chargés (+1 conteneur tous les 3 niveaux) ;
 //  - nouveau décor : port tropical (niv. 10), port polaire (niv. 20).
-// Le seuil d'XP grandit de 30 % à chaque niveau, et les gains d'XP des
-// livraisons sont multipliés par 1,1 à chaque niveau gagné (cumulé).
+// Les anciennes règles d'XP (XpFor, XpToNext) ne servent plus qu'à dimensionner
+// les primes des contrats.
 // Sans dépendance Unity (testable hors moteur).
 // -----------------------------------------------------------------------------
 using System;
@@ -27,22 +27,10 @@ namespace CraneBay.Core
         /// <summary>Carte "turbo" : grue x2 pendant 3 minutes.</summary>
         public const double CardTurboSeconds = 180;
 
-        // --- Étoiles de fin de niveau -----------------------------------------
-        // 1 étoile d'office, +1 si au plus un véhicule est reparti sans être
-        // servi, +1 si au moins un quart des livraisons ont eu le bonus rapidité.
-        public const int MaxMissedForStar = 1;
-        public const double FastShareForStar = 0.25;
+        // --- Étoiles de fin de niveau (calculées dans LevelGoals) ---------------
         static readonly double[] StarFactors = { 1.0, 1.0, 1.5, 2.0 };
         /// <summary>Turbo de grue offert pour un niveau à 3 étoiles.</summary>
         public const double ThreeStarTurboSeconds = 120;
-
-        public static int Stars(int delivered, int fast, int missed)
-        {
-            int stars = 1;
-            if (missed <= MaxMissedForStar) stars++;
-            if (delivered > 0 && fast >= delivered * FastShareForStar) stars++;
-            return stars;
-        }
 
         /// <summary>Multiplicateur de la prime de niveau selon les étoiles (x1, x1,5, x2).</summary>
         public static double StarFactor(int stars) => StarFactors[Math.Max(0, Math.Min(3, stars))];
