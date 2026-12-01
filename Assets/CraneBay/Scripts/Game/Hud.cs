@@ -31,7 +31,7 @@ namespace CraneBay.Game
         Rect appliedSafeArea;
 
         Button pauseButton, contractsButton, soundButton;
-        Text moneyText, infoText, turboText, toastText, soundText, levelText, xpText;
+        Text moneyText, paceText, infoText, turboText, toastText, soundText, levelText, xpText;
         RectTransform xpFill;
         CanvasGroup toastGroup;
         float toastTimer;
@@ -126,11 +126,16 @@ namespace CraneBay.Game
 
             // Gauche : le compteur d'argent, en très gros (rétréci si le montant est long).
             moneyText = AddText(bar, "Argent", "0 $", 100, Palette.UiGold, TextAnchor.MiddleLeft,
-                new Vector2(0, 0.5f), new Vector2(28, 0), new Vector2(MoneyWidth, 190));
+                new Vector2(0, 0.5f), new Vector2(28, 22), new Vector2(MoneyWidth, 160));
             moneyText.horizontalOverflow = HorizontalWrapMode.Wrap;
             moneyText.resizeTextForBestFit = true;
             moneyText.resizeTextMinSize = 40;
             moneyText.resizeTextMaxSize = 100;
+
+            // Sous l'argent : la cadence (conteneurs posés pendant la dernière minute) et son record.
+            paceText = AddText(bar, "Cadence", "", 34, Palette.UiText, TextAnchor.MiddleLeft,
+                new Vector2(0, 0), new Vector2(28, 14), new Vector2(MoneyWidth, 44));
+            SingleLine(paceText, 20);
 
             // Milieu : niveau + large barre d'XP, puis navire / météo et turbo.
             BuildXpRow(bar);
@@ -502,7 +507,12 @@ namespace CraneBay.Game
             }
 
             AddText(box, "TitreRecords", "STATISTIQUES & RECORDS", 40, Palette.UiGold, TextAnchor.MiddleCenter, new Vector2(0.5f, 1), new Vector2(0, -660), new Vector2(940, 56), true);
-            recordsText = AddText(box, "Records", "", 30, Palette.UiText, TextAnchor.UpperLeft, new Vector2(0.5f, 1), new Vector2(0, -726), new Vector2(880, 470), true);
+            recordsText = AddText(box, "Records", "", 30, Palette.UiText, TextAnchor.UpperLeft, new Vector2(0.5f, 1), new Vector2(0, -726), new Vector2(880, 486), true);
+            // Rétrécit un peu si la liste ne tient pas au-dessus du bouton Fermer.
+            recordsText.resizeTextForBestFit = true;
+            recordsText.resizeTextMinSize = 22;
+            recordsText.resizeTextMaxSize = 30;
+            recordsText.verticalOverflow = VerticalWrapMode.Truncate;
 
             var close = MakeButton(box, "Fermer", new Vector2(0.5f, 0), new Vector2(0, 28), new Vector2(360, 96), Palette.UiGreen, out _, pivotBottom: true);
             AddText((RectTransform)close.transform, "Texte", "Fermer", 36, Palette.Outline, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(360, 96), true);
@@ -607,6 +617,10 @@ namespace CraneBay.Game
             var m = game.Model;
             infoText.text = (m.Data.shipDocked ? "Navire à quai" : "Navire dans " + ChestLogic.Format(m.SecondsUntilShip(now)).Replace("Prêt !", "0:00"))
                             + "   •   " + Ambience.WeatherNames[(int)Ambience.WeatherAt(now)];
+            int pace = m.Rate.Current(now);
+            int best = m.Rate.Best;
+            paceText.text = pace + " / min" + (best > 0 ? "   <size=26><color=#FFFFFFAA>record " + best + "</color></size>" : "");
+            paceText.color = m.Rate.AtRecord(now) ? Palette.UiGold : Palette.UiText;
             levelText.text = "Niv. " + m.PlayerLevel;
             xpFill.anchorMax = new Vector2(m.XpRatio, 1f);
             xpText.text = m.IsMaxLevel ? "MAX" : m.LevelUpPending ? "Niveau prêt !" : m.Data.xp + " / " + LevelRules.XpToNext(m.PlayerLevel) + " XP" + XpBonusLabel(m.PlayerLevel);
@@ -688,7 +702,8 @@ namespace CraneBay.Game
                 "Argent gagné au total : " + FormatMoney(d.totalEarned) + "\n\n" +
                 "Record de déchargement : " + (d.bestUnloadSeconds > 0 ? ChestLogic.Format(d.bestUnloadSeconds) : "—") + "\n" +
                 "Plus gros train : " + (d.bestTrainEarned > 0 ? FormatMoney(d.bestTrainEarned) : "—") + "\n" +
-                "Plus grosse livraison : " + (d.bestSingleDelivery > 0 ? FormatMoney(d.bestSingleDelivery) : "—");
+                "Plus grosse livraison : " + (d.bestSingleDelivery > 0 ? FormatMoney(d.bestSingleDelivery) : "—") + "\n" +
+                "Record de cadence : " + (d.bestPerMinute > 0 ? d.bestPerMinute + " conteneurs en 1 minute" : "—");
         }
 
         public static string FormatMoney(long v)

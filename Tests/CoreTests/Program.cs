@@ -36,6 +36,7 @@ static class Program
         PauseAndIncome();
         StarsAndStreak();
         LevelCards();
+        PaceScore();
         Console.WriteLine(failures == 0 ? $"OK : {checks} vérifications réussies" : $"{failures}/{checks} vérifications en échec");
         return failures == 0 ? 0 : 1;
     }
@@ -154,6 +155,7 @@ static class Program
         Check(deliveries > 0, "des conteneurs ont été livrés");
         Check(bought && m.Level(UpgradeType.VitesseGrue) == 1, "une amélioration a été achetée");
         Check(m.Data.xp > 0 || m.PlayerLevel > 1, "les livraisons rapportent de l'XP");
+        Check(m.Data.bestPerMinute > 0 && m.Data.bestPerMinute == m.Rate.Best, "les conteneurs posés comptent dans la cadence / min");
         Console.WriteLine($"  Partie simulée : {ships} navire(s), {deliveries} livraison(s), argent restant {m.Data.money} $");
     }
 
@@ -786,5 +788,46 @@ static class Program
             for (int sl = 0; sl < m.Data.ship.SlotCount; sl++) m.Data.ship.Pick(sl);
         m.DepartShip(t0 + 62);
         Check(Math.Abs(m.Data.bestUnloadSeconds - 60) < 1e-6 && m.Data.shipsUnloaded == 1, "record de déchargement");
+    }
+
+    static void PaceScore()
+    {
+        double t = 1000;
+        var r = new MoveRate(0);
+        Check(r.Current(t) == 0 && r.Best == 0, "cadence : 0 au départ");
+        for (int i = 0; i < 5; i++) r.Add(t + i * 10);              // 5 conteneurs en 40 s
+        Check(r.Current(t + 40) == 5 && r.Best == 5, "cadence : 5 conteneurs dans la minute");
+        Check(r.Current(t + 61) == 4, "cadence : un conteneur de plus d'une minute ne compte plus");
+        Check(r.PollRecord(t + 61) == 0, "cadence : pas d'annonce pour le tout premier record");
+        Check(r.Current(t + 200) == 0 && r.Best == 5, "cadence : retombe à 0, record conservé");
+
+        // Série qui bat le record : annoncé une seule fois, quand la cadence redescend.
+        double s = t + 300;
+        for (int i = 0; i < 7; i++) r.Add(s + i * 5);
+        Check(r.Best == 7 && r.AtRecord(s + 30), "cadence : nouveau record 7, affiché comme record");
+        Check(r.PollRecord(s + 30) == 0, "cadence : pas d'annonce tant que la série continue");
+        Check(r.PollRecord(s + 61) == 7, "cadence : record annoncé à la fin de la série");
+        Check(r.PollRecord(s + 62) == 0, "cadence : record annoncé une seule fois");
+
+        // Égaler le record ne l'annonce pas.
+        double e = s + 500;
+        for (int i = 0; i < 7; i++) r.Add(e + i);
+        Check(r.PollRecord(e + 100) == 0 && r.Best == 7, "cadence : égaler le record ne l'annonce pas");
+
+        // La pause fige la minute.
+        var p = new MoveRate(3);
+        p.Add(t); p.Add(t + 1);
+        p.Shift(300);
+        Check(p.Current(t + 320) == 2, "cadence : la pause ne fait pas expirer les conteneurs");
+
+        // Record sauvegardé et rechargé ; valeur négative réparée.
+        var data = SaveData.NewGame(t);
+        data.bestPerMinute = 12;
+        var m = new PortModel(data, t);
+        Check(m.Rate.Best == 12, "cadence : record rechargé depuis la sauvegarde");
+        var bad = SaveData.NewGame(t);
+        bad.bestPerMinute = -4;
+        bad.Sanitize(t);
+        Check(bad.bestPerMinute == 0, "cadence : record négatif remis à 0");
     }
 }
