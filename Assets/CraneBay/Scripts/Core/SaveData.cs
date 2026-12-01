@@ -72,6 +72,20 @@ namespace CraneBay.Core
         // Écran d'aide déjà vu (affiché automatiquement au premier lancement).
         public bool tutorialSeen;
 
+        // Meilleur nombre d'étoiles (1 à 3) de chaque niveau terminé : index 0 = niveau 1.
+        // Leur somme est le total d'étoiles affiché sur l'écran d'accueil.
+        public List<int> levelStars = new List<int>();
+
+        // Niveau en cours (objectif « navires à l'heure » ou mission spéciale).
+        public bool levelStarted;             // lancé avec « Jouer » (sinon on attend sur l'accueil)
+        public int levelShipsDone;            // navires déchargés à temps dans ce niveau
+        public double levelUsedSeconds;       // temps utilisé / accordé (étoiles)
+        public double levelAllowedSeconds;
+        public double shipDeadlineUnix;       // départ du navire à quai (0 = pas de compte à rebours)
+        public double shipAllowedSeconds;     // temps accordé à ce navire
+        public double missionStartUnix;       // début de la mission spéciale
+        public int levelsFailed;              // statistique
+
         public static SaveData NewGame(double nowUnix)
         {
             return new SaveData
@@ -108,6 +122,14 @@ namespace CraneBay.Core
             for (int i = 0; i < n; i++)
                 upgrades[i] = Math.Max(0, Math.Min(GameRules.MaxLevelOf((UpgradeType)i), upgrades[i]));
             if (contracts == null) contracts = new List<Contract>();
+
+            // Étoiles : une entrée par niveau terminé. Les niveaux franchis avant
+            // l'arrivée des étoiles par niveau comptent pour 1 étoile.
+            if (levelStars == null) levelStars = new List<int>();
+            int done = Math.Max(0, Math.Min(level, LevelRules.MaxLevel) - 1);
+            while (levelStars.Count < done) levelStars.Add(1);
+            if (levelStars.Count > done) levelStars.RemoveRange(done, levelStars.Count - done);
+            for (int i = 0; i < levelStars.Count; i++) levelStars[i] = Math.Max(1, Math.Min(3, levelStars[i]));
 
             if (money < 0) money = 0;
             if (level < 1) level = 1;

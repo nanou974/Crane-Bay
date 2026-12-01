@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // Crane Bay - Écran du mini-jeu de détente « Sortez le conteneur rouge ».
 //
-// Gros bouton rond flottant « Détente » (il clignote pendant l'attente du navire).
+// Gros bouton rond « Détente » sur l'écran d'accueil.
 // Le port est mis en pause pendant le puzzle (voir GameManager.OpenPuzzle).
 // On fait glisser les conteneurs dans leur sens ; le rouge sort par la droite.
 // Un puzzle réussi peut être rejoué (« Rejouer ») pour battre son nombre de coups ;
@@ -55,14 +55,12 @@ namespace CraneBay.Game
 
         const float RelaxSize = 150f;
 
-        /// <summary>
-        /// Gros bouton rond flottant, en bas à droite juste au-dessus des améliorations :
-        /// zone vide du terrain (sous la voie ferrée, à droite des wagons).
-        /// </summary>
-        void BuildRelaxButton()
+        /// <summary>Gros bouton rond « Détente », posé dans la rangée de l'écran d'accueil.</summary>
+        void BuildRelaxButton(RectTransform parent, Vector2 pos)
         {
-            relaxButton = MakeButton(safeRoot, "Detente", new Vector2(1, 0), new Vector2(-22, BottomBarHeight + 14),
+            relaxButton = MakeButton(parent, "Detente", new Vector2(0.5f, 1), pos,
                 new Vector2(RelaxSize, RelaxSize), RelaxColor, out relaxImage);
+            ((RectTransform)relaxButton.transform).pivot = new Vector2(0.5f, 1);
             relaxImage.sprite = SpriteFactory.Circle;
             relaxImage.type = Image.Type.Simple;
             var rt = (RectTransform)relaxButton.transform;

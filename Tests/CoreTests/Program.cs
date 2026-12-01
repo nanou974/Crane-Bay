@@ -23,12 +23,12 @@ static class Program
         FullGameLoop();
         VehiclePatienceAndNoDeadlock();
         PlayerLevels();
-        LevelUpResetsTerminal();
+        ShipsOnTime();
+        SpecialMissions();
         NewStackingRules();
         ReefersAndBonus();
         UpcomingAndContracts();
         AmbienceThemesRecords();
-        LevelUpWaitsForVehicles();
         ArrivingVehicleTarget();
         Puzzle();
         Updates();
@@ -88,8 +88,8 @@ static class Program
                 Check(GameRules.UpgradeCost(t, 0, pl + 1) > GameRules.UpgradeCost(t, 0, pl), $"prix croissant avec le niveau joueur {t} {pl}");
         var mm = new PortModel(null, 1_700_000_000);
         int c1 = mm.NextUpgradeCost(UpgradeType.VitesseGrue);
-        mm.AddXp(LevelRules.XpToNext(1));
-        Check(mm.NextUpgradeCost(UpgradeType.VitesseGrue) > c1, "le passage de niveau renchérit les améliorations");
+        WinLevel(mm, 1_700_000_000, new Random(2));
+        Check(mm.PlayerLevel == 2 && mm.NextUpgradeCost(UpgradeType.VitesseGrue) > c1, "le passage de niveau renchérit les améliorations");
         Check(GameRules.ShipInterval(5) < GameRules.ShipInterval(0), "attente navires réduite");
         Check(GameRules.VehicleInterval(5) < GameRules.VehicleInterval(0), "attente véhicules réduite");
         Check(GameRules.CraneSpeedMultiplier(5) > 1.9f, "grue plus rapide");
@@ -119,10 +119,11 @@ static class Program
         var rng = new Random(7);
         double now = 1_700_000_000;
         var m = new PortModel(null, now);
+        m.StartLevel(now, rng);
         int ships = 0, deliveries = 0;
         bool bought = false;
 
-        for (int step = 0; step < 20000 && !bought; step++)
+        for (int step = 0; step < 20000 && !(bought && deliveries > 0); step++)
         {
             now += 0.5;
             if (m.UpdateShip(now, rng)) ships++;
@@ -148,13 +149,15 @@ static class Program
                 }
             }
             if (m.ShipNeedsDeparture) m.DepartShip(now);
-            if (m.CanBuy(UpgradeType.VitesseGrue)) bought = m.TryBuy(UpgradeType.VitesseGrue);
+            m.UpdateLevel(now);
+            if (!m.LevelStarted) m.StartLevel(now, rng); // niveau fini (ou raté) : on enchaîne
+            if (!bought && m.CanBuy(UpgradeType.VitesseGrue)) bought = m.TryBuy(UpgradeType.VitesseGrue);
             deliveries = m.Data.delivered;
         }
         Check(ships >= 1, "au moins un navire est arrivé");
         Check(deliveries > 0, "des conteneurs ont été livrés");
         Check(bought && m.Level(UpgradeType.VitesseGrue) == 1, "une amélioration a été achetée");
-        Check(m.Data.xp > 0 || m.PlayerLevel > 1, "les livraisons rapportent de l'XP");
+        Check(m.PlayerLevel > 1, "des niveaux ont été réussis");
         Check(m.Data.bestPerMinute > 0 && m.Data.bestPerMinute == m.Rate.Best, "les conteneurs posés comptent dans la cadence / min");
         Console.WriteLine($"  Partie simulée : {ships} navire(s), {deliveries} livraison(s), argent restant {m.Data.money} $");
     }
@@ -193,6 +196,7 @@ static class Program
         var rng = new Random(3);
         double now = 1_700_000_000;
         var m = new PortModel(null, now);
+        m.StartLevel(now, rng);
         // Parc plein à ras bord : les demandes ne doivent viser que des conteneurs accessibles.
         int id = 1000;
         for (int s = 0; s < m.Data.yard.SlotCount; s++)
@@ -212,6 +216,7 @@ static class Program
 
         // Dépose refusée : mauvaise couleur, et pas de rechargement du navire.
         var m2 = new PortModel(null, now);
+        m2.StartLevel(now, rng);
         m2.UpdateShip(now + 10, rng);
         var top = m2.PeekTop(FirstNonEmpty(m2));
         Check(!m2.CanDropAt(new Location(LocationKind.Ship, 0), top, new Location(LocationKind.Yard, 0)), "pas de dépose sur le navire");
@@ -241,13 +246,13 @@ static class Program
         var ups = new List<LevelUpInfo>();
         m.LevelUp += ups.Add;
         long money0 = m.Data.money;
-        int need = LevelRules.XpToNext(1);
-        Check(m.AddXp(need - 1) == 0 && m.PlayerLevel == 1, "pas de niveau avant le seuil");
-        Check(m.AddXp(1) == 1 && m.PlayerLevel == 2 && m.Data.xp == 0, "passage au niveau 2 au seuil exact");
-        Check(ups.Count == 1 && ups[0].baseReward == LevelRules.LevelUpReward(2) && m.Data.money == money0 + ups[0].reward, "prime de niveau versée");
+        WinLevel(m, now, new Random(5));
+        Check(m.PlayerLevel == 2 && ups.Count == 1, "navire déchargé à temps : niveau 2");
+        Check(ups[0].baseReward == LevelRules.LevelUpReward(2) && m.Data.money >= money0 + ups[0].reward, "prime de niveau versée");
         Check(ups[0].unlockedColor == (int)ContainerColor.Vert, "le vert se débloque au niveau 2");
-        Check(m.AddXp(10_000_000) > 1 && m.IsMaxLevel && m.Data.xp == 0, "plusieurs niveaux d'un coup, plafonné au max");
-        Check(m.AddXp(50) == 0, "plus d'XP au niveau max");
+        m.Data.level = LevelRules.MaxLevel;
+        WinLevel(m, now, new Random(6));
+        Check(m.PlayerLevel == LevelRules.MaxLevel && m.StarsOf(LevelRules.MaxLevel) >= 1, "dernier niveau : on reste au max, étoiles notées");
 
         var rng = new Random(9);
         bool locked = true;
@@ -263,81 +268,118 @@ static class Program
         Check(d.level == 1 && d.xp == 0, "niveau réparé à la sanitisation");
     }
 
-    /// <summary>Au passage de niveau, le parc et le navire repartent de zéro (argent et améliorations gardés).</summary>
-    static void LevelUpResetsTerminal()
+    /// <summary>
+    /// Termine le niveau en cours en jouant « parfaitement » : navires vidés dans
+    /// le parc dès leur arrivée (ou cadence atteinte pour une mission).
+    /// </summary>
+    static void WinLevel(PortModel m, double now, Random rng)
+    {
+        int level = m.PlayerLevel;
+        int stars = m.StarsOf(level);
+        if (!m.LevelStarted) m.StartLevel(now, rng);
+        for (int step = 0; step < 2000 && m.LevelStarted; step++)
+        {
+            now += 0.5;
+            m.UpdateShip(now, rng);
+            if (m.IsMission) YardShuffle(m, now);
+            else if (m.Data.shipDocked)
+            {
+                var from = FirstNonEmpty(m);
+                if (!from.IsNone)
+                    for (int y = 0; y < m.Data.yard.SlotCount; y++)
+                        if (m.CanMove(from, Y(y))) { Move(m, from, Y(y), now); break; }
+            }
+            if (m.ShipNeedsDeparture) m.DepartShip(now);
+            m.UpdateLevel(now);
+        }
+        Check(m.PlayerLevel > level || m.StarsOf(level) >= Math.Max(1, stars), "niveau " + level + " réussi");
+    }
+
+    /// <summary>Déplace un conteneur du parc vers une autre pile (compte dans la cadence).</summary>
+    static void YardShuffle(PortModel m, double now)
+    {
+        for (int a = 0; a < m.Data.yard.SlotCount; a++)
+            for (int b = 0; b < m.Data.yard.SlotCount; b++)
+                if (a != b && m.CanMove(Y(a), Y(b))) { Move(m, Y(a), Y(b), now); return; }
+    }
+
+    /// <summary>Navires à l'heure : compte à rebours, départ raté, étoiles, accueil.</summary>
+    static void ShipsOnTime()
     {
         var rng = new Random(11);
         double now = 1_700_000_000;
         var m = new PortModel(null, now);
-        m.UpdateShip(now + 2, rng);
-        // Ranger quelques conteneurs dans le parc.
-        for (int i = 0; i < 3; i++)
-        {
-            var from = FirstNonEmpty(m);
-            Move(m, from, new Location(LocationKind.Yard, i), now);
-        }
-        m.Data.upgrades[0] = 2;
-        // Un camion qui demande la couleur du dessus d'une pile du parc.
-        m.nextVehicleUnix = now;
-        Vehicle v = null;
-        for (int t = 0; t < 50 && v == null; t++) v = m.UpdateVehicles(now, rng);
-        Check(v != null, "un véhicule arrive");
-        m.MarkArrived(v, now);
-        Location src = Location.None, dst = Location.None;
-        for (int i = 0; i < v.demands.Count && src.IsNone; i++)
-        {
-            var to = v.kind == VehicleKind.Train ? new Location(LocationKind.Wagon, i) : new Location(LocationKind.Truck, v.bay);
-            foreach (var kind in new[] { LocationKind.Yard, LocationKind.Ship })
-                for (int s = 0; s < m.GridOf(kind).SlotCount && src.IsNone; s++)
-                {
-                    var f = new Location(kind, s);
-                    if (m.CanMove(f, to)) { src = f; dst = to; }
-                }
-        }
-        Check(!src.IsNone, "une livraison est possible");
-        int resets = 0;
-        m.TerminalReset += () => resets++;
-        // XP juste sous le seuil : la livraison fait passer le niveau.
-        m.Data.xp = LevelRules.XpToNext(1) - 1;
-        var c = m.Pick(src);
-        var r = m.Drop(dst, c, now);
-        Check(r.ok && r.levelsGained == 1 && m.PlayerLevel == 2, "livraison => niveau 2");
-        Check(resets == 1, "remise à zéro déclenchée");
-        Check(m.Data.yard.TotalCount() == 0 && m.Data.ship.TotalCount() == 0 && !m.Data.shipDocked, "parc et navire vides");
-        Check(m.Data.upgrades[0] == 2 && m.Data.money > 0, "argent et améliorations conservés");
-        foreach (var veh in m.vehicles) Check(veh.state == VehicleState.Depart, "tous les véhicules repartent");
-        Check(m.UpdateShip(now + 5, rng) && m.Data.ship.TotalCount() > 0, "un nouveau navire arrive ensuite");
+        Check(!m.LevelStarted, "nouvelle partie : on attend « Jouer » sur l'accueil");
+        Check(!m.UpdateShip(now + 100, rng) && m.UpdateVehicles(now + 100, rng) == null, "rien n'arrive avant le lancement");
+
+        m.StartLevel(now, rng);
+        Check(m.UpdateShip(now + 2, rng), "le cargo arrive au lancement");
+        int cargo = m.Data.ship.TotalCount();
+        double allowed = LevelGoals.DeadlineFor(cargo, 1);
+        Check(Math.Abs(m.Data.shipDeadlineUnix - (now + 2 + allowed)) < 1e-6, "heure de départ = accostage + temps accordé");
+        var g = m.Goal(now + 12);
+        Check(g.label.Contains("Départ dans") && g.ratio > 0.5f && !g.urgent, "barre d'objectif : compte à rebours");
+
+        // La pause (accueil, détente) décale l'heure de départ.
+        double before = m.Data.shipDeadlineUnix;
+        m.ShiftTimers(30);
+        Check(Math.Abs(m.Data.shipDeadlineUnix - before - 30) < 1e-6, "la pause décale le départ");
+
+        // Départ raté : le niveau est à rejouer, terminal vidé.
+        string failed = null;
+        m.LevelFailed += msg => failed = msg;
+        Move(m, FirstNonEmpty(m), Y(0), now + 3);
+        m.UpdateLevel(m.Data.shipDeadlineUnix + 0.1);
+        Check(failed != null && !m.LevelStarted && m.PlayerLevel == 1, "navire parti chargé : niveau raté");
+        Check(m.Data.yard.TotalCount() == 0 && !m.Data.shipDocked && m.Data.levelsFailed == 1, "niveau raté : terminal vidé");
+
+        // Rejoué et réussi vite : 3 étoiles, total d'étoiles.
+        var ups = new List<LevelUpInfo>();
+        m.LevelUp += ups.Add;
+        WinLevel(m, now + 500, rng);
+        Check(ups.Count == 1 && ups[0].stars == 3 && m.StarsOf(1) == 3 && m.TotalStars == 3, "déchargé vite : 3 étoiles");
+        Check(!m.LevelStarted && m.HasPendingCard, "retour à l'accueil avec une carte à choisir");
+
+        // Plusieurs navires à partir du niveau 7.
+        Check(LevelGoals.ShipsFor(1) == 1 && LevelGoals.ShipsFor(7) == 2 && LevelGoals.ShipsFor(13) == 3 && LevelGoals.ShipsFor(29) == 3, "nombre de navires par niveau");
+        Check(LevelGoals.SecondsPerContainer(30) >= 5 && LevelGoals.SecondsPerContainer(2) < LevelGoals.SecondsPerContainer(1), "temps par conteneur décroissant, 5 s mini");
+        Check(LevelGoals.ShipStars(40, 100) == 3 && LevelGoals.ShipStars(70, 100) == 2 && LevelGoals.ShipStars(90, 100) == 1, "étoiles selon le temps utilisé");
+        var m7 = new PortModel(null, now);
+        m7.Data.level = 7;
+        int shipsSeen = 0;
+        m7.ShipArrived += () => shipsSeen++;
+        WinLevel(m7, now, rng);
+        Check(shipsSeen == 2 && m7.PlayerLevel == 8, "niveau 7 : deux navires à décharger");
     }
 
-    /// <summary>Le niveau n'est validé qu'une fois les camions et trains présents servis (ou partis).</summary>
-    static void LevelUpWaitsForVehicles()
+    /// <summary>Mission spéciale tous les 10 niveaux : cadence à atteindre.</summary>
+    static void SpecialMissions()
     {
-        var rng = new Random(21);
+        Check(LevelGoals.IsMission(10) && LevelGoals.IsMission(20) && !LevelGoals.IsMission(9) && !LevelGoals.IsMission(1), "missions aux niveaux 10, 20, 30");
+        Check(LevelGoals.MissionTarget(10) == 8 && LevelGoals.MissionTarget(20) == 11, "cadence demandée croissante");
+        var rng = new Random(13);
         double now = 1_700_000_000;
         var m = new PortModel(null, now);
-        m.UpdateShip(now + 2, rng);
-        for (int i = 0; i < 4; i++) Move(m, FirstNonEmpty(m), new Location(LocationKind.Yard, i), now);
-        // Deux véhicules à quai.
-        var present = new List<Vehicle>();
-        for (int t = 0; t < 200 && present.Count < 2; t++)
-        {
-            m.nextVehicleUnix = now;
-            var v = m.UpdateVehicles(now, rng);
-            if (v != null) { m.MarkArrived(v, now); present.Add(v); }
-        }
-        Check(present.Count == 2, "deux véhicules présents");
-        int ups = 0;
-        m.LevelUp += _ => ups++;
-        Check(m.AddXp(LevelRules.XpToNext(1) + 1) == 0 && m.PlayerLevel == 1, "XP pleine mais véhicules présents : niveau en attente");
-        Check(m.LevelUpPending && m.VehiclesWaiting, "attente signalée");
-        // Pas de nouveau véhicule tant que le niveau est en attente.
-        m.nextVehicleUnix = now;
-        Check(m.UpdateVehicles(now + 0.5, rng) == null, "aucun nouveau véhicule pendant l'attente");
-        // Les véhicules repartent (patience écoulée) : le niveau est alors validé.
-        foreach (var v in present) v.deadlineUnix = now;
-        m.UpdateVehicles(now + 1, rng);
-        Check(ups == 1 && m.PlayerLevel == 2 && !m.LevelUpPending, "niveau validé quand plus aucun véhicule n'attend");
-        Check(m.Data.yard.TotalCount() == 0, "terminal remis à zéro après validation");
+        m.Data.level = 10;
+        m.StartLevel(now, rng);
+        Check(m.IsMission && m.Data.yard.TotalCount() > 0, "mission : le parc commence garni");
+        Check(m.Goal(now).label.Contains("par min"), "barre de mission : cadence");
+        // Temps écoulé sans rien faire : raté.
+        string failed = null;
+        m.LevelFailed += msg => failed = msg;
+        m.UpdateLevel(now + LevelGoals.MissionSeconds + 1);
+        Check(failed != null && m.PlayerLevel == 10 && !m.LevelStarted, "mission hors délai : ratée");
+        // Rejouée en déplaçant des conteneurs : réussie.
+        var ups = new List<LevelUpInfo>();
+        m.LevelUp += ups.Add;
+        WinLevel(m, now + 1000, rng);
+        Check(ups.Count == 1 && ups[0].mission && m.PlayerLevel == 11, "cadence atteinte : mission réussie");
+        Check(LevelGoals.MissionStars(70) == 3 && LevelGoals.MissionStars(100) == 2 && LevelGoals.MissionStars(170) == 1, "étoiles de mission");
+        // Anciennes sauvegardes : les niveaux déjà franchis valent 1 étoile.
+        var d = SaveData.NewGame(now);
+        d.level = 5; d.levelStars = null;
+        d.Sanitize(now);
+        Check(d.levelStars.Count == 4 && new PortModel(d, now).TotalStars == 4, "ancienne partie : 1 étoile par niveau franchi");
     }
 
     /// <summary>Véhicule en approche : ciblable (ordre mémorisé), mais dépôt seulement une fois à quai.</summary>
@@ -346,6 +388,7 @@ static class Program
         var rng = new Random(5);
         double now = 1_700_000_000;
         var m = new PortModel(null, now);
+        m.StartLevel(now, new Random(0));
         m.UpdateShip(now + 2, rng);
         Vehicle v = null;
         for (int t = 0; t < 200 && v == null; t++) { m.nextVehicleUnix = now; v = m.UpdateVehicles(now, rng); }
@@ -425,6 +468,7 @@ static class Program
 
         // Récompense et progression sauvegardée.
         var m = new PortModel(null, 1_700_000_000);
+        m.StartLevel(1_700_000_000, new Random(0));
         long before = m.Data.money;
         long r1 = m.CompletePuzzle(false), r2 = m.CompletePuzzle(true);
         Check(r1 == PuzzleRules.Reward(1, false) && r2 == 2 * r1 && m.Data.money == before + r1 + r2, "prime du puzzle (x2 si parfait)");
@@ -511,6 +555,7 @@ static class Program
         var rng = new Random(5);
         double now = 1_700_000_000;
         var m = new PortModel(null, now);
+        m.StartLevel(now, new Random(0));
         m.Data.nextShipUnix = now + 30;
         m.Data.turboEndUnix = now + 60;
         m.nextVehicleUnix = now + 10;
@@ -527,7 +572,9 @@ static class Program
 
         double t = now;
         var a = new PortModel(null, t);
+        a.StartLevel(t, new Random(0));
         var b = new PortModel(null, t);
+        b.StartLevel(t, new Random(0));
         b.Data.upgrades[(int)UpgradeType.Revenus] = 5;
         var ra = new Random(3); var rb = new Random(3);
         a.UpdateShip(t + 2, ra); b.UpdateShip(t + 2, rb);
@@ -561,23 +608,18 @@ static class Program
     /// <summary>Étoiles de fin de niveau et série de jours du coffre du jour.</summary>
     static void StarsAndStreak()
     {
-        Check(LevelRules.Stars(10, 0, 5) == 1, "1 étoile : beaucoup de véhicules ratés, pas de rapidité");
-        Check(LevelRules.Stars(10, 0, 1) == 2, "2 étoiles : au plus un véhicule raté");
-        Check(LevelRules.Stars(8, 2, 0) == 3, "3 étoiles : rien raté + un quart en rapide");
-        Check(LevelRules.Stars(8, 2, 3) == 2, "rapide mais trop de ratés : 2 étoiles");
         Check(LevelRules.StarFactor(1) == 1.0 && LevelRules.StarFactor(2) == 1.5 && LevelRules.StarFactor(3) == 2.0, "prime x1 / x1,5 / x2");
 
         // Passage de niveau avec 3 étoiles : prime doublée + turbo, bilan remis à zéro.
         double now = 1_700_000_000;
         var m = new PortModel(null, now);
-        m.Data.levelDelivered = 8; m.Data.levelFast = 2; m.Data.levelMissed = 0;
+        m.StartLevel(now, new Random(0));
         var ups = new List<LevelUpInfo>();
         m.LevelUp += ups.Add;
         long money0 = m.Data.money;
-        m.AddXp(LevelRules.XpToNext(1));
+        WinLevel(m, now, new Random(8));
         Check(ups.Count == 1 && ups[0].stars == 3 && ups[0].reward == ups[0].baseReward * 2, "3 étoiles : prime doublée");
-        Check(m.Data.money == money0 + ups[0].reward && m.TurboActive(now + 60), "3 étoiles : argent versé et turbo offert");
-        Check(m.Data.levelDelivered == 0 && m.Data.levelFast == 0 && m.Data.levelMissed == 0, "bilan remis à zéro");
+        Check(m.Data.money >= money0 + ups[0].reward && m.TurboActive(now + 60), "3 étoiles : argent versé et turbo offert");
 
         // Série de jours.
         double day = 24 * 3600;
@@ -589,6 +631,7 @@ static class Program
         Check(Math.Abs(ChestLogic.StreakFactor(7) - 2.5) < 1e-9 && ChestLogic.StreakFactor(1) == 1.0, "série : x1 à x2,5");
 
         var c = new PortModel(null, now);
+        c.StartLevel(now, new Random(0));
         var rng = new Random(4);
         double t = now;
         int lastMoney = 0;
@@ -610,25 +653,26 @@ static class Program
     {
         double now = 1_700_000_000;
         var m = new PortModel(null, now);
+        m.StartLevel(now, new Random(0));
         Check(!m.HasPendingCard && !m.ChooseCard(LevelCard.Argent, now), "pas de carte avant un niveau");
-        m.AddXp(LevelRules.XpToNext(1));
+        WinLevel(m, now, new Random(1));
         Check(m.HasPendingCard, "une carte à choisir après le niveau");
         long money0 = m.Data.money;
         Check(m.ChooseCard(LevelCard.Argent, now) && m.Data.money == money0 + LevelRules.CardMoney(2), "carte argent");
         Check(!m.HasPendingCard, "une seule carte par niveau");
 
-        m.AddXp(LevelRules.XpToNext(2));
+        WinLevel(m, now, new Random(1));
         m.Data.turboEndUnix = 0;
         Check(m.ChooseCard(LevelCard.Turbo, now) && m.TurboActive(now + 170) && !m.TurboActive(now + 190), "carte turbo : 3 min");
 
-        m.AddXp(LevelRules.XpToNext(3));
+        WinLevel(m, now, new Random(1));
         int up = m.FreeUpgradeOption();
         int before = m.Data.upgrades[up];
         Check(up >= 0 && m.ChooseCard(LevelCard.Amelioration, now) && m.Data.upgrades[up] == before + 1, "carte amélioration : +1 niveau gratuit");
 
         // Tout au maximum : la carte amélioration donne de l'argent.
         for (int i = 0; i < GameRules.UpgradeCount; i++) m.Data.upgrades[i] = GameRules.MaxLevelOf((UpgradeType)i);
-        m.AddXp(LevelRules.XpToNext(4));
+        WinLevel(m, now, new Random(1));
         money0 = m.Data.money;
         Check(m.FreeUpgradeOption() == -1 && m.ChooseCard(LevelCard.Amelioration, now) && m.Data.money > money0, "tout au max : argent à la place");
     }
@@ -639,6 +683,7 @@ static class Program
     {
         double now = 1_700_000_000;
         var m = new PortModel(null, now);
+        m.StartLevel(now, new Random(0));
         var small = new ContainerInfo(1, ContainerColor.Bleu, 20);
         var big = new ContainerInfo(2, ContainerColor.Bleu, 40);
         Check(m.Drop(Y(0), small, now).ok, "20 pieds au sol");
@@ -667,6 +712,7 @@ static class Program
         // Navires : jamais de 40 pieds posé sur un 20 pieds dans les cales.
         var rng = new Random(5);
         var m2 = new PortModel(null, now);
+        m2.StartLevel(now, new Random(0));
         m2.Data.level = 12;
         for (int k = 0; k < 50; k++)
         {
@@ -683,6 +729,7 @@ static class Program
     {
         double now = 1_700_000_000;
         var m = new PortModel(null, now);
+        m.StartLevel(now, new Random(0));
         var cold = new ContainerInfo(1, ContainerColor.Vert, 40, reefer: true);
         var plugged = new ContainerInfo(2, ContainerColor.Vert, 40, reefer: true);
         m.Drop(Y(GameRules.YardColumns + 1), cold, now);   // 2e rangée : pas de prise
@@ -703,6 +750,7 @@ static class Program
         var rng = new Random(21);
         double now = 1_700_000_000;
         var m = new PortModel(null, now);
+        m.StartLevel(now, new Random(0));
         m.UpdateShip(now + 2, rng);
         m.nextVehicleUnix = now + 1000;
         m.UpdateVehicles(now, rng);
@@ -783,6 +831,7 @@ static class Program
 
         var rng = new Random(2);
         var m = new PortModel(null, t0);
+        m.StartLevel(t0, new Random(0));
         m.UpdateShip(t0 + 2, rng);
         while (!m.Data.ship.IsEmpty)
             for (int sl = 0; sl < m.Data.ship.SlotCount; sl++) m.Data.ship.Pick(sl);
@@ -824,6 +873,7 @@ static class Program
         var data = SaveData.NewGame(t);
         data.bestPerMinute = 12;
         var m = new PortModel(data, t);
+        m.StartLevel(t, new Random(0));
         Check(m.Rate.Best == 12, "cadence : record rechargé depuis la sauvegarde");
         var bad = SaveData.NewGame(t);
         bad.bestPerMinute = -4;
