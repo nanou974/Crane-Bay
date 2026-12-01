@@ -42,7 +42,20 @@ jobs:
             echo "SKIP=1" >> "$GITHUB_ENV"
             exit 0
           fi
-          unzip -q dl/*.zip -d site
+          # Le zip fait sous Windows peut avoir des « \ » comme séparateurs :
+          # extraction en Python en les remplaçant par des « / ».
+          python3 - dl/*.zip <<'PY'
+          import sys, zipfile, os
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for info in z.infolist():
+                  name = info.filename.replace('\\', '/')
+                  if name.endswith('/'):
+                      continue
+                  dest = os.path.join('site', name)
+                  os.makedirs(os.path.dirname(dest), exist_ok=True)
+                  with z.open(info) as src, open(dest, 'wb') as out:
+                      out.write(src.read())
+          PY
           touch site/.nojekyll
           ls -la site site/Build
       - uses: actions/configure-pages@v5
