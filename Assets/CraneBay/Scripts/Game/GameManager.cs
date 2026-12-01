@@ -355,6 +355,9 @@ namespace CraneBay.Game
                 return;
             }
 
+            // Cadence « / min » : annonce du record quand la série se termine.
+            Model.UpdateRate(now);
+
             // Navires : arrivée selon l'horloge réelle (fonctionne aussi après une fermeture).
             Model.UpdateShip(now, rng);
             if (Model.ShipNeedsDeparture && ship.IsDocked && !mainCrane.CarriedFromShip)

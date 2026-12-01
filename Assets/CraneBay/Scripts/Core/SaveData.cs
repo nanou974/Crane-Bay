@@ -52,6 +52,7 @@ namespace CraneBay.Core
         public int bestTrainEarned;
         public double bestUnloadSeconds;      // 0 = pas encore de record
         public int bestSingleDelivery;
+        public int bestPerMinute;             // record de cadence : conteneurs posés en 1 minute
 
         // Bilan du niveau en cours (étoiles de fin de niveau), remis à zéro à chaque niveau.
         public int levelDelivered;
@@ -92,6 +93,7 @@ namespace CraneBay.Core
             levelFast = Math.Max(0, Math.Min(levelFast, levelDelivered));
             levelMissed = Math.Max(0, levelMissed);
             dailyStreak = Math.Max(0, dailyStreak);
+            bestPerMinute = Math.Max(0, bestPerMinute);
             pendingCards = Math.Max(0, Math.Min(5, pendingCards));
             puzzlesSolved = Math.Max(0, puzzlesSolved);
             puzzlesPerfect = Math.Max(0, Math.Min(puzzlesSolved, puzzlesPerfect));

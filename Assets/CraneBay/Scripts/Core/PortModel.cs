@@ -143,11 +143,15 @@ namespace CraneBay.Core
         public event Action<Contract> ContractCompleted;
         public event Action<string> RecordBroken;
 
+        /// <summary>Cadence « conteneurs / min » et son record.</summary>
+        public MoveRate Rate { get; private set; }
+
         public PortModel(SaveData data, double nowUnix)
         {
             clock = nowUnix;
             Data = data ?? SaveData.NewGame(nowUnix);
             Data.Sanitize(nowUnix);
+            Rate = new MoveRate(Data.bestPerMinute);
             nextVehicleUnix = nowUnix + 4; // premier camion peu après le lancement
         }
 
@@ -342,6 +346,7 @@ namespace CraneBay.Core
             {
                 if (CheckYardPlace(to.index, c) != PlaceError.Aucune) return res;
                 res.ok = Data.yard.Place(to.index, c);
+                if (res.ok) CountMove(now);
                 return res;
             }
             if (!to.IsVehicle || !TryGetDemand(to, out var v, out var d)) return res;
@@ -350,6 +355,7 @@ namespace CraneBay.Core
             bool train = v.kind == VehicleKind.Train;
             res.fast = now - v.arrivedUnix <= GameRules.FastDeliverySeconds;
             d.loaded = c;
+            CountMove(now);
             int gain = (int)Math.Round(GameRules.Payout(c, train, res.fast) * GameRules.IncomeMultiplier(Level(UpgradeType.Revenus)));
             AddMoney(gain);
             Data.delivered++;
@@ -387,6 +393,19 @@ namespace CraneBay.Core
             // Nouveau niveau : le terminal repart de zéro.
             if (res.levelsGained > 0) ResetTerminal(now);
             return res;
+        }
+
+        void CountMove(double now)
+        {
+            Rate.Add(now);
+            Data.bestPerMinute = Rate.Best;
+        }
+
+        /// <summary>Annonce un nouveau record de cadence quand la série se termine.</summary>
+        public void UpdateRate(double now)
+        {
+            int rec = Rate.PollRecord(now);
+            if (rec > 0) RecordBroken?.Invoke("Nouveau record : " + rec + " conteneurs en 1 minute !");
         }
 
         // =====================================================================
@@ -753,6 +772,7 @@ namespace CraneBay.Core
             if (Data.shipDockedSinceUnix > 0) Data.shipDockedSinceUnix += seconds;
             if (Data.turboEndUnix > 0) Data.turboEndUnix += seconds;
             nextVehicleUnix += seconds;
+            Rate.Shift(seconds);
             foreach (var v in vehicles)
             {
                 v.arrivedUnix += seconds;
