@@ -75,7 +75,10 @@ namespace CraneBay.Game
             Instance = this;
 
             // Mobile : 60 FPS visés, écran toujours allumé pendant la partie.
-            Application.targetFrameRate = 60;
+            // Dans un navigateur, c'est l'écran qui cadence l'image (-1 conseillé par Unity).
+            Application.targetFrameRate = WebPlatform.IsWeb ? -1 : 60;
+            // Nom fixe : la page web appelle SaveNow() par ce nom quand elle est masquée.
+            if (WebPlatform.IsWeb) gameObject.name = "CraneBay";
             QualitySettings.vSyncCount = 0;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
 

@@ -133,6 +133,7 @@ possibles s'allument en vert. Le bouton retour d'Android annule la sélection, s
 - **Unity 6 LTS** (série 6000.x), installé avec Unity Hub.
 - Module **Android Build Support**, avec **OpenJDK** et **Android SDK & NDK Tools** cochés. On l'ajoute
   dans Unity Hub > Installs > ⚙ > Add modules.
+- Module **WebGL Build Support** pour la version web (même endroit).
 
 Le projet n'ajoute aucun package en dehors de uGUI et des modules standard (voir `Packages/manifest.json`).
 
@@ -186,6 +187,9 @@ E:\CraneBay-git\Tools\build-apk.ps1 -Version 0.1.2 -Release   # + préversion Gi
 E:\CraneBay-git\Tools\build-apk.ps1 -Version 0.1.6 -Release -Title "Bonus et séries" -NotesFile notes.md
 ```
 
+Le script construit aussi la **version web** (voir plus bas) dans `Builds/CraneBay-web-<version>.zip`, et
+`-Release` la joint à la préversion GitHub. Ajouter `-NoWeb` pour ne faire que l'APK.
+
 Le dossier utilisé par le script ne doit pas être ouvert dans l'éditeur Unity pendant le build :
 utiliser un clone dédié, distinct du dossier de travail.
 
@@ -195,6 +199,28 @@ utiliser un clone dédié, distinct du dossier de travail.
   `adb install -r Builds/Android/CraneBay.apk`.
 - **Sans câble :** copier l'APK sur le téléphone, l'ouvrir depuis le gestionnaire de fichiers et autoriser
   « Installer des applications inconnues » pour cette application.
+
+## Version web (iPhone)
+
+Le jeu est aussi jouable dans un navigateur, à l'adresse **https://nanou974.github.io/crane-bay/**.
+Sur iPhone : l'ouvrir dans **Safari**, puis **Partager > Sur l'écran d'accueil** : il se lance alors en plein
+écran, comme une appli, avec son icône.
+
+- **Build :** menu **Crane Bay > Construire la version web**, ou `-executeMethod
+  CraneBay.EditorTools.BuildScript.BuildWebGL` (fait par `build-apk.ps1`). Résultat dans `Builds/WebGL`.
+  La page (plein écran portrait, zones de l'encoche, icônes, manifeste) est le modèle
+  `Assets/WebGLTemplates/CraneBay` ; ses icônes viennent de `node Tools/icon/export-web-icons.js Tools/icon
+  Assets/WebGLTemplates/CraneBay/icons`.
+- **Mise en ligne :** à chaque release publiée, le workflow `.github/workflows/deploy-web.yml` récupère
+  `CraneBay-web-<version>.zip` et le publie sur GitHub Pages. Il peut aussi être lancé à la main (onglet
+  Actions, « Version web ») avec un numéro de version pour remettre en ligne une version précédente.
+- **Différences avec l'APK** (`Game/WebPlatform.cs`) : pas de fil d'exécution séparé (la musique et les
+  puzzles sont calculés directement), sauvegarde dans le stockage du navigateur (PlayerPrefs) et forcée quand
+  la page passe en arrière-plan, pas de fenêtre « Nouvelle version » (la page charge toujours la dernière).
+- **Son :** Safari ne joue aucun son avant le premier toucher, et le bouton silencieux de l'iPhone coupe le
+  son des pages web.
+- **Sauvegarde :** elle est propre à chaque navigateur, et l'appli de l'écran d'accueil a la sienne,
+  distincte de celle de Safari.
 
 Pour une vraie diffusion hors store, remplacer la clé de debug par un keystore personnel
 (Player Settings > Publishing Settings) et le conserver précieusement : toutes les mises à jour devront

@@ -27,3 +27,4 @@ Tests/**/bin/
 Tests/**/obj/
 build.log
 gradle.log
+build-web.log

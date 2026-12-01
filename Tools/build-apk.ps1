@@ -8,8 +8,13 @@
 #
 # Étapes : met le dépôt à jour depuis GitHub (branche main par défaut), lance
 # Unity en mode batch, puis copie l'APK en Builds\Android\CraneBay_v<version>.apk.
-# Avec -Release, publie l'APK en préversion GitHub (nécessite GitHub CLI "gh",
-# connecté une fois avec "gh auth login").
+# Construit ensuite la version web (WebGL, jouable sur iPhone) et la range dans
+# Builds\CraneBay-web-<version>.zip (-NoWeb pour s'en passer ; nécessite le
+# module « WebGL Build Support » de Unity).
+# Avec -Release, publie l'APK et le zip web en préversion GitHub (nécessite
+# GitHub CLI "gh", connecté une fois avec "gh auth login") ; le workflow
+# .github/workflows/deploy-web.yml met alors la version web en ligne sur
+# https://nanou974.github.io/crane-bay/
 #
 # Le projet ne doit pas être ouvert dans l'éditeur Unity pendant le build
 # (Unity refuse d'ouvrir deux fois le même dossier). Ce clone est séparé du
@@ -25,7 +30,8 @@ param(
     [string]$Title = "",
     [string]$Notes = "",
     [string]$NotesFile = "",
-    [switch]$NoUpdate
+    [switch]$NoUpdate,
+    [switch]$NoWeb
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,6 +40,10 @@ $ProjectPath = Split-Path -Parent $PSScriptRoot
 $LogFile = Join-Path $ProjectPath "build.log"
 $Apk = Join-Path $ProjectPath "Builds\Android\CraneBay.apk"
 $FinalApk = Join-Path $ProjectPath "Builds\Android\CraneBay_v$Version.apk"
+$WebDir = Join-Path $ProjectPath "Builds\WebGL"
+$WebLog = Join-Path $ProjectPath "build-web.log"
+$WebZip = Join-Path $ProjectPath "Builds\CraneBay-web-$Version.zip"
+$WebUrl = "https://nanou974.github.io/crane-bay/"
 
 if (-not (Test-Path $UnityExe)) { throw "Unity introuvable : $UnityExe (utilisez -UnityExe <chemin>)" }
 
@@ -87,6 +97,29 @@ Copy-Item $Apk $FinalApk -Force
 $size = "{0:N1}" -f ((Get-Item $FinalApk).Length / 1MB)
 Write-Host "== APK prêt : $FinalApk ($size Mo)" -ForegroundColor Green
 
+# --- Version web (WebGL) ------------------------------------------------------
+# Un échec ici n'empêche pas de publier l'APK : on le signale et on continue.
+$webOk = $false
+if (-not $NoWeb) {
+    Write-Host "== Build web v$Version, journal : $WebLog"
+    if (Test-Path $WebZip) { Remove-Item $WebZip }
+    $webArgs = @("-batchmode", "-quit", "-projectPath", "`"$ProjectPath`"", "-buildTarget", "WebGL",
+        "-executeMethod", "CraneBay.EditorTools.BuildScript.BuildWebGL",
+        "-appVersion", $Version, "-logFile", "`"$WebLog`"")
+    $w = Start-Process -FilePath $UnityExe -ArgumentList $webArgs -Wait -PassThru -NoNewWindow
+    if ($w.ExitCode -eq 0 -and (Test-Path (Join-Path $WebDir "index.html"))) {
+        # ZipFile (.NET) écrit des chemins avec « / », lisibles par unzip sous Linux.
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::CreateFromDirectory($WebDir, $WebZip)
+        $webSize = "{0:N1}" -f ((Get-Item $WebZip).Length / 1MB)
+        Write-Host "== Version web prête : $WebZip ($webSize Mo)" -ForegroundColor Green
+        $webOk = $true
+    } else {
+        Write-Host "== ATTENTION : build web en échec (code $($w.ExitCode)), l'APK sera publié seul. Fin du journal :" -ForegroundColor Yellow
+        if (Test-Path $WebLog) { Get-Content $WebLog -Tail 30 }
+    }
+}
+
 if ($Release) {
     # gh peut manquer dans le PATH d'une session ouverte avant son installation.
     $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
@@ -99,10 +132,16 @@ if ($Release) {
     $fullTitle = if ($Title) { "v$Version : $Title" } else { "Pre-release v$Version" }
     if ($NotesFile) { $Notes = [IO.File]::ReadAllText((Resolve-Path $NotesFile)) }
     if (-not $Notes) { $Notes = "APK de test construit automatiquement." }
+    if ($webOk) {
+        $Notes = $Notes.TrimEnd() + "`n`n**Version web** (iPhone : ouvrir dans Safari, puis Partager > Sur l'écran d'accueil) : $WebUrl"
+    }
     $Notes = $Notes.TrimEnd() + "`n`n_Construit depuis $Branch (commit $Commit)._`n"
     $tmpNotes = Join-Path $env:TEMP "cranebay-notes-$Version.md"
     [IO.File]::WriteAllText($tmpNotes, $Notes)
-    & $gh release create $Version $FinalApk --repo $repo --target $Branch --prerelease `
+    $files = @($FinalApk)
+    if ($webOk) { $files += $WebZip }
+    & $gh release create $Version @files --repo $repo --target $Branch --prerelease `
         --title $fullTitle --notes-file $tmpNotes
     if ($LASTEXITCODE -ne 0) { throw "gh release create a échoué" }
+    if ($webOk) { Write-Host "== La version web sera en ligne dans 1 à 2 minutes : $WebUrl" -ForegroundColor Green }
 }

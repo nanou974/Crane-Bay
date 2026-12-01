@@ -9,7 +9,6 @@
 // Le bouton "Son" fait défiler 3 réglages : sons + musique, sons seuls, muet.
 // -----------------------------------------------------------------------------
 using System;
-using System.Threading;
 using CraneBay.Core;
 using UnityEngine;
 
@@ -45,10 +44,9 @@ namespace CraneBay.Game
             musicSource.playOnAwake = false;
             musicSource.loop = true;
             musicSource.volume = MusicVolume;
-            // Calcul de la boucle hors du thread principal : pas d'à-coup au démarrage.
-            var worker = new Thread(() => { musicData = MusicSynth.Render(MusicRate); musicReady = true; });
-            worker.IsBackground = true;
-            worker.Start();
+            // Calcul de la boucle hors du thread principal : pas d'à-coup au démarrage
+            // (dans un navigateur, calcul direct : il se fait pendant le chargement).
+            WebPlatform.RunInBackground(() => { musicData = MusicSynth.Render(MusicRate); musicReady = true; }, "Musique");
 
             clips = new AudioClip[Enum.GetValues(typeof(Sfx)).Length];
             clips[(int)Sfx.Select] = Build("select", 0.04f, t => Tone(t, 1400) * Env(t, 0.04f, 0.002f));

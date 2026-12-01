@@ -9,6 +9,11 @@
 // Sous Windows, Tools/build-apk.ps1 fait tout (mise à jour git + build + copie).
 // L'APK est produit dans Builds/Android/CraneBay.apk, signé avec la clé de
 // debug de Unity (suffisant pour installer sur un téléphone en test).
+//
+// Version web (WebGL, jouable dans Safari sur iPhone) : menu « Crane Bay >
+// Construire la version web » ou -executeMethod
+// CraneBay.EditorTools.BuildScript.BuildWebGL [-appVersion 0.1.2].
+// Le site est produit dans Builds/WebGL (page : Assets/WebGLTemplates/CraneBay).
 // -----------------------------------------------------------------------------
 using System;
 using System.IO;
@@ -21,6 +26,7 @@ namespace CraneBay.EditorTools
     public static class BuildScript
     {
         public const string OutputPath = "Builds/Android/CraneBay.apk";
+        public const string WebOutputPath = "Builds/WebGL";
 
         [MenuItem("Crane Bay/Construire l'APK de test", priority = 20)]
         public static void BuildFromMenu()
@@ -38,6 +44,19 @@ namespace CraneBay.EditorTools
         public static void BuildAndroidApk()
         {
             bool ok = Build(development: false);
+            if (Application.isBatchMode) EditorApplication.Exit(ok ? 0 : 1);
+        }
+
+        [MenuItem("Crane Bay/Construire la version web", priority = 22)]
+        public static void BuildWebFromMenu()
+        {
+            if (BuildWeb()) EditorUtility.RevealInFinder(WebOutputPath);
+        }
+
+        /// <summary>Point d'entrée pour -executeMethod (build web automatisé).</summary>
+        public static void BuildWebGL()
+        {
+            bool ok = BuildWeb();
             if (Application.isBatchMode) EditorApplication.Exit(ok ? 0 : 1);
         }
 
@@ -104,6 +123,78 @@ namespace CraneBay.EditorTools
             }
             Debug.LogError("[CraneBay] Échec du build : " + summary.result + " (" + summary.totalErrors + " erreur(s), voir la console)");
             return false;
+        }
+
+        // ---------------------------------------------------------------------
+        // Version web
+        // ---------------------------------------------------------------------
+
+        static bool BuildWeb()
+        {
+            ProjectSetup.Configure(openScene: false);
+            ApplyVersionFromCommandLine();
+            ApplyWebSettings();
+
+            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL)
+            {
+                if (!EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.WebGL, BuildTarget.WebGL))
+                {
+                    Debug.LogError("[CraneBay] Impossible de passer sur WebGL : installez le module 'WebGL Build Support' de Unity.");
+                    return false;
+                }
+            }
+
+            if (Directory.Exists(WebOutputPath)) Directory.Delete(WebOutputPath, true);
+            var options = new BuildPlayerOptions
+            {
+                scenes = new[] { ProjectSetup.ScenePath },
+                locationPathName = WebOutputPath,
+                target = BuildTarget.WebGL,
+                options = BuildOptions.None,
+            };
+            BuildReport report = BuildPipeline.BuildPlayer(options);
+            if (report.summary.result == BuildResult.Succeeded)
+            {
+                Debug.Log($"[CraneBay] Version web générée : {WebOutputPath} ({report.summary.totalSize / (1024 * 1024f):0.0} Mo)");
+                return true;
+            }
+            Debug.LogError("[CraneBay] Échec du build web : " + report.summary.result + " (" + report.summary.totalErrors + " erreur(s))");
+            return false;
+        }
+
+        /// <summary>
+        /// Réglages WebGL pensés pour Safari sur iPhone : fichiers compressés en
+        /// gzip avec décompression par le navigateur si l'hébergeur (GitHub
+        /// Pages) ne l'annonce pas, noms de fichiers uniques par version (pas de
+        /// vieille version gardée en cache), mémoire de départ modeste.
+        /// </summary>
+        static void ApplyWebSettings()
+        {
+            PlayerSettings.WebGL.template = "PROJECT:CraneBay";
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+            PlayerSettings.WebGL.decompressionFallback = true;
+            PlayerSettings.WebGL.nameFilesAsHashes = true;
+            PlayerSettings.WebGL.dataCaching = true;
+            PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.ExplicitlyThrownExceptionsOnly;
+            PlayerSettings.WebGL.showDiagnostics = false;
+            // Ces réglages n'existent que dans les versions récentes de Unity :
+            // posés par réflexion pour ne pas casser la compilation ailleurs.
+            SetStatic(typeof(PlayerSettings.WebGL), "initialMemorySize", 64);   // Mo
+            SetStatic(typeof(PlayerSettings.WebGL), "maximumMemorySize", 1024); // Mo (Safari iOS supporte 1 Go)
+            SetStatic(typeof(PlayerSettings.WebGL), "powerPreference", "LowPower"); // moins de chauffe sur téléphone
+        }
+
+        static void SetStatic(Type type, string name, object value)
+        {
+            var prop = type.GetProperty(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            if (prop == null || !prop.CanWrite) { Debug.Log("[CraneBay] Réglage WebGL absent : " + name); return; }
+            try
+            {
+                object v = prop.PropertyType.IsEnum ? Enum.Parse(prop.PropertyType, value.ToString())
+                    : Convert.ChangeType(value, prop.PropertyType);
+                prop.SetValue(null, v);
+            }
+            catch (Exception e) { Debug.LogWarning("[CraneBay] Réglage WebGL " + name + " : " + e.Message); }
         }
     }
 }

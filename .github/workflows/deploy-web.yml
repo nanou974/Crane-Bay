@@ -1,0 +1,56 @@
+# Met en ligne la version web (WebGL) du jeu sur GitHub Pages :
+# https://nanou974.github.io/crane-bay/
+# Le build Unity est fait sur le PC (Tools/build-apk.ps1), qui joint
+# CraneBay-web-<version>.zip à la release GitHub. Ce workflow récupère ce zip
+# et publie son contenu. Il se lance à chaque release publiée, ou à la main
+# (onglet Actions) avec un numéro de version pour remettre une version en ligne.
+name: Version web
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version à mettre en ligne (ex. 0.1.18)"
+        required: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Récupérer la version web de la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          mkdir -p dl site
+          if ! gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'CraneBay-web-*.zip' --dir dl; then
+            echo "::notice::Pas de version web dans la release $TAG : rien à publier."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          unzip -q dl/*.zip -d site
+          touch site/.nojekyll
+          ls -la site site/Build
+      - uses: actions/configure-pages@v5
+        if: env.SKIP != '1'
+      - uses: actions/upload-pages-artifact@v3
+        if: env.SKIP != '1'
+        with:
+          path: site
+      - id: deployment
+        if: env.SKIP != '1'
+        uses: actions/deploy-pages@v4

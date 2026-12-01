@@ -250,7 +250,7 @@ namespace CraneBay.Game
                 if (readyIndex == index || requestedIndex == index) return;
                 requestedIndex = index;
             }
-            var t = new Thread(() =>
+            WebPlatform.RunInBackground(() =>
             {
                 var p = SlidePuzzle.Generate(index);
                 lock (puzzleLock)
@@ -260,8 +260,7 @@ namespace CraneBay.Game
                     readyIndex = index;
                     requestedIndex = -1;
                 }
-            }) { IsBackground = true, Name = "Puzzle" };
-            t.Start();
+            }, "Puzzle");
         }
 
         void UpdatePuzzle()
