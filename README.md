@@ -202,7 +202,7 @@ utiliser un clone dédié, distinct du dossier de travail.
 
 ## Version web (iPhone)
 
-Le jeu est aussi jouable dans un navigateur, à l'adresse **https://nanou974.github.io/crane-bay/**.
+Le jeu est aussi jouable dans un navigateur, à l'adresse **https://nanou974.github.io/Crane-Bay/**.
 Sur iPhone : l'ouvrir dans **Safari**, puis **Partager > Sur l'écran d'accueil** : il se lance alors en plein
 écran, comme une appli, avec son icône.
 

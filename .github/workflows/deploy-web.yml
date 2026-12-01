@@ -1,5 +1,5 @@
 # Met en ligne la version web (WebGL) du jeu sur GitHub Pages :
-# https://nanou974.github.io/crane-bay/
+# https://nanou974.github.io/Crane-Bay/
 # Le build Unity est fait sur le PC (Tools/build-apk.ps1), qui joint
 # CraneBay-web-<version>.zip à la release GitHub. Ce workflow récupère ce zip
 # et publie son contenu. Il se lance à chaque release publiée, ou à la main

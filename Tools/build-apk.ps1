@@ -14,7 +14,7 @@
 # Avec -Release, publie l'APK et le zip web en préversion GitHub (nécessite
 # GitHub CLI "gh", connecté une fois avec "gh auth login") ; le workflow
 # .github/workflows/deploy-web.yml met alors la version web en ligne sur
-# https://nanou974.github.io/crane-bay/
+# https://nanou974.github.io/Crane-Bay/
 #
 # Le projet ne doit pas être ouvert dans l'éditeur Unity pendant le build
 # (Unity refuse d'ouvrir deux fois le même dossier). Ce clone est séparé du
@@ -43,7 +43,7 @@ $FinalApk = Join-Path $ProjectPath "Builds\Android\CraneBay_v$Version.apk"
 $WebDir = Join-Path $ProjectPath "Builds\WebGL"
 $WebLog = Join-Path $ProjectPath "build-web.log"
 $WebZip = Join-Path $ProjectPath "Builds\CraneBay-web-$Version.zip"
-$WebUrl = "https://nanou974.github.io/crane-bay/"
+$WebUrl = "https://nanou974.github.io/Crane-Bay/"
 
 if (-not (Test-Path $UnityExe)) { throw "Unity introuvable : $UnityExe (utilisez -UnityExe <chemin>)" }
 
